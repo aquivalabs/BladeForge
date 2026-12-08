@@ -46,6 +46,10 @@
       ],
       "description": "When a push starts the background review (RMA-16): `pr` (default) when the branch has an open PR, `push` on every branch push, `manual` never."
     },
+    "delivery": {
+      "enum": ["pr", "local"],
+      "description": "Where the background review's result goes (RMA-518). `pr` (default): the attestation, journal and fixups are pushed to the branch and findings are commented on the PR. `local`: nothing leaves the machine — no commit, push, PR comment, label or fixer round; the attestation lands uncommitted in the pushing checkout's .review/, and the result is shown in the next prompt of a Claude Code session in the repository."
+    },
     "skipBranches": {
       "type": "array",
       "items": { "type": "string" },
