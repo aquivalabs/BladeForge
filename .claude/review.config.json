@@ -104,7 +104,8 @@
       "skills": [
         "cerberus:leak-check"
       ],
-      "blockAt": "minor"
+      "blockAt": "minor",
+      "samples": 2
     },
     {
       "name": "security-scan",
@@ -115,10 +116,10 @@
       ],
       "rules": [],
       "pairedDocs": [],
-      "blockAt": "minor"
+      "blockAt": "minor",
+      "samples": 2
     }
   ],
-  "verdict": "severity",
   "trigger": "pr",
   "budget": {
     "perRunUsd": 5,

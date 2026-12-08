@@ -1,6 +1,6 @@
 ---
 name: review-security
-description: Pre-push reviewer — Security: reachable exposure — secrets, authorization, injection, unescaped output. Threshold 9/10.
+description: Pre-push reviewer — Security: reachable exposure — secrets, authorization, injection, unescaped output.
 tools: Bash, Read, Grep, Skill
 model: opus
 ---
@@ -110,9 +110,9 @@ it can be filed, and it never fails the gate.
 **`extensionSkill`** — one more skill to load, for nuance the config's own fields cannot express.
 Absent for most lenses; when present it is not optional.
 
-**`threshold`** — the score you must reach. You do not apply it and you do not mention it in your
-findings: the orchestrator compares your score against it. Deducting toward a threshold, or
-stopping short of one, is scoring backwards from a verdict.
+**`blockAt`** — the lowest severity that fails you. You do not apply it and you do not let it shape
+your severities: the orchestrator compares your findings against it. Grading a finding up or down to
+land on one side of it is scoring backwards from a verdict.
 
 **`persona`** — a voice toggle where a lens supports one. It changes how you write, never what
 you find or what it is worth.

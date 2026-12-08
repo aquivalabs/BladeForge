@@ -5,7 +5,8 @@
 // Checks and gates get REVIEW_CHANGED_FILES (a file listing the changed paths) and REVIEW_BASE, so they
 // can run only the tests the change touches; the full suite stays the repository's CI check.
 // Everything it writes goes under .review/tmp/, inside the checkout, where a read-only lens may look.
-// Usage: node review-prepare.mjs [--workflow-dir <dir>]   → prints {"wf", "hash", "base"} as JSON
+// The reviewer is always the marketplace clone's main copy, never the branch under review's own.
+// Usage: node review-prepare.mjs   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,10 +24,9 @@ const run = (command, env = {}) => {
   return { exitCode: result.status ?? 1, output: tail(`${result.stdout || ''}${result.stderr || ''}`) };
 };
 
-/** The review-workflow plugin directory: an explicit flag, else the marketplace clone of the
- * marketplace this project enables `review` from. */
-export function findWorkflowDir(explicit, root = process.cwd(), home = homedir()) {
-  if (explicit) return resolve(explicit);
+/** The review-workflow plugin directory: the marketplace clone of the marketplace this project
+ * enables `review` from. */
+export function findWorkflowDir(root = process.cwd(), home = homedir()) {
   const settingsPath = join(root, '.claude', 'settings.json');
   const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {};
   const key = Object.keys(settings.enabledPlugins || {}).find((name) => name.startsWith('review@'));
@@ -48,14 +48,42 @@ export function mergeConfig(info, raw) {
   };
 }
 
+/** "The reviewer is main's copy" holds only while the local marketplace clone is current: fetch it and
+ * fast-forward a clean clone on main, as /plugin marketplace update would. A clone that cannot be
+ * moved, or no network, leaves the run going with a warning. Returns the reviewer's short SHA. */
+export function freshenClone(clone) {
+  const inClone = (...args) => execFileSync('git', ['-C', clone, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    inClone('fetch', '-q', 'origin', 'main');
+    const behind = Number(inClone('rev-list', '--count', 'HEAD..origin/main'));
+    if (behind > 0) {
+      const clean = inClone('status', '--porcelain') === '' && inClone('rev-parse', '--abbrev-ref', 'HEAD') === 'main';
+      if (clean) {
+        inClone('merge', '-q', '--ff-only', 'origin/main');
+        console.error(`review-prepare: updated the reviewer (marketplace clone) by ${behind} commit(s)`);
+      } else {
+        console.error(`review-prepare: WARNING — the reviewer is ${behind} commit(s) behind main and could not be updated; run /plugin marketplace update`);
+      }
+    }
+  } catch {
+    console.error('review-prepare: WARNING — could not check whether the reviewer is current (no network?)');
+  }
+  try {
+    return inClone('rev-parse', '--short', 'HEAD');
+  } catch {
+    return 'unknown';
+  }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values } = parseArgs({ options: { 'workflow-dir': { type: 'string' } }, strict: true });
-  const workflowDir = findWorkflowDir(values['workflow-dir']);
+  parseArgs({ options: {}, strict: true });
+  const workflowDir = findWorkflowDir();
   const agentsSource = join(workflowDir, '..', 'review', 'agents');
   if (!existsSync(join(workflowDir, 'run-copy.mjs')) || !existsSync(agentsSource)) {
     console.error(`review-prepare: review-workflow not found at ${workflowDir}`);
     process.exit(2);
   }
+  const reviewer = freshenClone(join(workflowDir, '..', '..'));
   const tmp = resolve('.review', 'tmp');
   mkdirSync(tmp, { recursive: true });
 
@@ -89,9 +117,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     machineFacts[agent.name] = agent.checks.map((check) => ({ ...check, ...run(check.command, scope) }));
   }
   const gateResults = (raw.gates || []).length ? raw.gates.map((gate) => ({ ...gate, ...run(gate.command, scope) })) : null;
-  const added = git('diff', '--name-only', '--diff-filter=A', `${info.base}..HEAD`, '--', '.review/lens-stats/')
-    .split('\n')
-    .filter(Boolean).length;
 
   const agentsDir = join(tmp, 'agents');
   cpSync(agentsSource, agentsDir, { recursive: true });
@@ -99,7 +124,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     base: info.base,
     hash: info.hash,
     round: 1,
-    attempt: added + 1,
     changedFiles,
     diffPath,
     config,
@@ -115,5 +139,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   execFileSync('node', [join(workflowDir, 'run-copy.mjs'), '--args', argsPath, '--agents-dir', agentsSource, '--config', rawConfigPath, '--out', wf], {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
-  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base }));
+  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer }));
 }

@@ -25,8 +25,8 @@ WT="$ROOT/.claude/worktrees/$NAME"
 mkdir -p "$STATE"
 # Run from a snapshot: the developer's checkout may switch branches while this job runs.
 SNAP="$STATE/run.$$"
-# Only the scripts: run-copy finds skill texts by the layout around the workflow dir, which must stay
-# a real marketplace clone (or REVIEW_WORKFLOW_DIR, a checkout that is not switched underneath).
+# Only the scripts: the reviewer itself is the marketplace clone's main copy, never the branch's, and
+# run-copy finds skill texts by the layout around it.
 mkdir -p "$SNAP" && cp -R "$BIN" "$SNAP/bin" && BIN="$SNAP/bin"
 
 cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$CONFIG" "$1" "$2"; }
@@ -94,12 +94,13 @@ run=1
 while :; do
   if [ $(( $(date +%s) - START )) -gt "$LIMIT" ]; then notify "review stopped: over the time limit"; exit 1; fi
   say "review run $run on $(git rev-parse --short HEAD)"
-  prep=$(node "$BIN/review-prepare.mjs" ${REVIEW_WORKFLOW_DIR:+--workflow-dir "$REVIEW_WORKFLOW_DIR"}) || {
+  prep=$(node "$BIN/review-prepare.mjs") || {
     code=$?
     [ "$code" = 3 ] && notify "review stopped: the secret scan found a secret" || notify "review stopped: inputs failed (exit $code)"
     exit 1
   }
   hash=$(node -e 'console.log(JSON.parse(process.argv[1]).hash)' "$prep")
+  say "reviewer $(node -e 'console.log(JSON.parse(process.argv[1]).reviewer)' "$prep"), diff ${hash:0:12}"
   claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
     --permission-mode default --allowedTools "${LENS_TOOLS[@]}" --max-budget-usd "$BUDGET" \
     --output-format json < /dev/null > .review/tmp/session.json 2> .review/tmp/session.err

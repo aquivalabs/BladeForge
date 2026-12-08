@@ -89,7 +89,8 @@ flowchart LR
 
 - **Verify before report.** The evidence critic stays on; a refuted finding is not reported.
 - **Only grounded findings block.** A blocker or major needs `where` (file:line) and the rule, skill section, test or check it rests on; one without them is demoted to minor.
-- **Severity decides.** Any blocker or major in a `blocking` lens fails the run. Minors and advisories are recorded and never fail it. `applyRoundRules`' attempt-based Minor damping and the score thresholds are no longer used for the verdict.
+- **Severity decides, and it is the only rule.** A finding at or above a blocking lens's `blockAt` fails the run. The score thresholds, the attempt-based Minor damping, the three-Major ceiling and the convergence cap are removed, not kept beside it: one engine, not two (maintainer, 2026-12-08). The reviewer of record is always `main`'s copy, so a change to the reviewer is judged by the one it replaces and proven by its own tests.
+- **Samples for the safety lenses.** `samples: 2` on `leak` and `security-scan`: each runs twice independently and is judged on the union. The dogfood runs showed one LLM run is one draw: a real security-scan major was found in one run of near-identical code and missed in two others (maintainer, 2026-12-08).
 - **Per-lens blocking.** `review.config.json` gets `blocking: true|false` per lens, default `true`, and `blockAt: blocker|major|minor`, default `major`. `leak` and `security-scan` use `blockAt: minor`: the first dogfood run passed with a real, if low-risk, security-scan minor (an unescaped ref name in an AppleScript string), and under the old thresholds of 9 those lenses failed on their second minor already (maintainer's side note, 2026-12-08).
 
 ### 4. The fixer
@@ -146,7 +147,7 @@ A new task branches from `main`. It branches from a PR branch only when it needs
 | BladeForge `AGENTS.md`, `docs/mechanisms/` | describe the background review instead of the push gate |
 | BladeForge `plugins/review/bin/fixer-prompt.md` | new: the fixer prompt (a file the wrapper passes to `claude -p`, not a slash command) |
 | BladeForge `plugins/review/bin/review-push.sh`, `review-prepare.mjs`, `review-record.mjs` | new: the push trigger and rebase rule, the run inputs, the run record |
-| BladeForge `plugins/review-workflow/workflow.js` | severity decides; grounding demotion; per-lens `blocking`; attempt damping out of the verdict |
+| BladeForge `plugins/review-workflow/workflow.js` | severity is the only verdict; grounding demotion; per-lens `blocking`, `blockAt` and `samples`; scores, thresholds, attempts and the cap removed |
 | BladeForge `.github/workflows/review-gate.yml` | stays (RMA-501), required |
 | BladeForge `scripts/review-outcomes.mjs` | new: the journal report |
 | BladeForge `plugins/review/install.sh`, `templates/`, `review.config.schema.json` | ship the new shape, pinned harness, new keys |

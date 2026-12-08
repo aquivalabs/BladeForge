@@ -2,9 +2,15 @@
 
 A skill-less plugin holding one Workflow script: `workflow.js`. It dispatches the `review` plugin's
 configured lenses in parallel against a forced response schema, reconciles their findings, computes the
-untouched set, recomputes each lens's score with the attempt-aware formula — a Minor stops deducting from
-the third attempt on a branch, and `attempt` does not reset when a fix changes the hash — and checks the
-eight gate criteria before the `/review` command may attest.
+untouched set, judges each lens by the severity of its findings, and checks the eight gate criteria
+before the `/review` command may attest.
+
+A lens FAILS when a skill it needs is missing, or when it is blocking (`blocking` is not `false`) and
+holds a finding at or above its `blockAt` severity (default `major`). A blocking finding that cites
+no line or no evidence is demoted one step first. `threshold` decides nothing since RMA-16; the
+score is still computed (10 − 20·blocker − 3·major − 1·minor) but only as information. A lens with
+`samples: n` is dispatched n times in the round, and its findings are the union of the samples by
+location, the higher severity kept where two meet.
 
 There is no skill here, no metadata sidecar, and no agent of its own — nothing the marketplace
 catalog reads, so this plugin does not appear in it. `plugins/plan-gate/` is the existing example of
@@ -39,11 +45,11 @@ ran from a session with no skills, scored without them and attested anyway. RMA-
 ## Contract
 
 The script performs no I/O. Everything it needs arrives in `args` — `base`, `hash`, `round`,
-`attempt`, `changedFiles`, `diffPath`, `config`, `agentsDir`, `machineFacts`, `gateResults`,
+`changedFiles`, `diffPath`, `config`, `agentsDir`, `machineFacts`, `gateResults`,
 `priorPerAgent`, `skillTexts` — and everything it produces leaves through its return value:
 
 ```
-{ attest: boolean, capReached: boolean, refusedCriterion: number | null, failedLenses: [...], failedGates: [...], perAgent: [...], report: string }
+{ attest: boolean, refusedCriterion: number | null, failedLenses: [...], failedGates: [...], perAgent: [...], report: string }
 ```
 
 `gateResults` is the results of the caller's deterministic gates — `[{name, command, exitCode, output}]`,
@@ -53,11 +59,7 @@ whatever the lens verdicts — so a caller wiring against this script directly m
 or it silently reproduces the review↔pre-push divergence this exists to close. Omit it (`null`) only
 when the repo declares no gates.
 
-`attempt` is the cumulative re-review count for the branch (it does NOT reset when a fix changes the
-hash, unlike `round`); past a hard cap the script returns `capReached: true` so the caller stops
-looping and hands the remainder to a human. `failedLenses` names every lens below its threshold. A
-caller wiring against this script directly (not through `/review`) MUST pass `attempt` and honour
-`capReached`, or the convergence cap silently degrades to the per-hash `round` clock.
+`failedLenses` names every lens that failed by the severity rule, with its counts.
 
 A run can refuse with all three refusal signals empty — `failedLenses: []`, `refusedCriterion: null`,
 `failedGates: []` — yet `attest: false`. That is the zero-lens case: `config.agents` was empty or

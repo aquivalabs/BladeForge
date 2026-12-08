@@ -94,7 +94,7 @@ falls back to sane defaults:
   The second shape worth wiring on the docs lens is a **self-consistency script** for a large
   design document — one that recomputes every count the prose states from the data it summarises
   and scans for vocabulary a decision retired; without it, a docs lens finds that class two lines
-  at a time, one round each (measured: eight attempts on one change set).
+  at a time, one round each (measured: eight rounds on one change set).
 - **skills** — project skill ids that encode its rules; the agent loads each. Discover from the repo's
   CLAUDE.md / available skills.
 - **rules** — deterministic `{id, pattern, severity}` greps (forbidden patterns, required namespaces).
@@ -105,19 +105,23 @@ falls back to sane defaults:
 
 **`gates` (top-level, not per-agent)** — the deterministic oracle layer, the sibling of `agents`. Each
 gate is `{"name": "...", "command": "..."}` — the repo's OWN gate the push already trusts (`bash
-scripts/eval-gate.sh`, a typecheck, the test suite). `/review` runs each over the change set and a
+scripts/eval-gate.sh`, a typecheck, the tests the change touches). `/review` runs each over the change set, with
+`REVIEW_CHANGED_FILES` and `REVIEW_BASE` in its environment, and a
 non-zero exit REFUSES the attestation outright, like the secret scan, whatever the lens verdicts. This
 is the difference between a lens's soft `checks` (evidence to weigh) and a hard `gate` (a verdict): wire
 the same command your pre-push hook / CI runs here, so the review can never attest a diff the push then
-rejects. Omit `gates` entirely if the repo has no such oracle.
+rejects. A gate that runs tests runs only the affected ones; the whole suite is the repo's own required
+CI check and never runs inside a review. Omit `gates` entirely if the repo has no such oracle.
 
-Keep thresholds at defaults (craft 7, architecture 8, tests 7, docs 8, security 9) unless the
-project wants a different bar; an agent a repo adds itself picks its own.
+A lens fails on a grounded finding at or above its `blockAt`: `major` by default, `minor` for the
+safety lenses (`leak`, `security`, `security-scan`). Set `blockAt` only to change that, `blocking: false`
+to make a lens advisory, and `samples: 2` on a lens whose misses are costly — it then runs twice and
+is judged on the union. `threshold` is ignored since RMA-16.
 
 **A built-in you do not want must be switched off explicitly.** The harness merges all five into
 every config, and a missing `enabled` field counts as ON — so naming three agents yields eight, and
 the extra runs cost an agent each with nothing in their subject to judge. Write
-`{"name": "tests", "enabled": false, "threshold": 7, "skills": []}` for each one the repo has no
+`{"name": "tests", "enabled": false, "skills": []}` for each one the repo has no
 subject for.
 
 After editing, run `/review` to confirm the gate runs end-to-end.
@@ -127,7 +131,8 @@ After editing, run `/review` to confirm the gate runs end-to-end.
 Two content-addressed stores, both committed on the branch by `/review` and never edited by hand:
 `attestations/<diffHash>.json` — one per reviewed diff; `review-attest` prunes only the branch's own
 stale ones and keeps every file the base tracks — and `lens-stats/<diffHash>.jsonl` — one per judged
-hash, one line per dispatched lens per round; the non-redundancy record and the source of `attempt`.
+hash, one line per dispatched lens per round; the non-redundancy record. A third, `outcomes/<branch>.jsonl`,
+records what became of each finding, per lens (`scripts/review-outcomes.mjs` in the marketplace reads it).
 One file per hash is what lets two branches never touch the same path, so the store merges without
 conflicts. A repo that still carries the older single log `.review/lens-stats.jsonl` keeps it as an
 archive — nothing appends to it any more — and adds `.review/lens-stats.jsonl merge=union` to
@@ -168,7 +173,7 @@ plugin update is still a separate step and still comes first.
 
 1. `.claude/review.config.json` exists and names only the lenses this repo has a subject for — a
    built-in lens with no subject here is disabled explicitly, not left implicitly on.
-2. The config is TAILORED to the repo (thresholds, `pairedDocs`, skills), not the seeded template
+2. The config is TAILORED to the repo (`blockAt` where the default does not fit, `pairedDocs`, skills), not the seeded template
    verbatim.
 3. The pre-push hook is wired and a push with no valid attestation is actually rejected — installed is
    not the same as working; prove it once.
