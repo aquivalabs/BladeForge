@@ -322,6 +322,10 @@ log(
 const samplesOf = (entry) => (Number.isInteger(entry?.samples) && entry.samples > 1 ? entry.samples : 1);
 const SEVERITY_ORDER = ["advisory", "minor", "major", "blocker"];
 
+// RMA-511: the config may name a tier per lens; anything else falls back to the work tier.
+const LENS_MODELS = ["opus", "sonnet", "haiku"];
+const lensModelOf = (entry) => (LENS_MODELS.includes(entry?.model) ? entry.model : "sonnet");
+
 function dispatchSample(entry, index) {
   const label = index === 0 ? `lens:${entry.name}` : `lens:${entry.name}#${index + 1}`;
   return withRetry(label, () =>
@@ -329,11 +333,12 @@ function dispatchSample(entry, index) {
       label,
       phase: "Dispatch",
       schema: LENS_RESPONSE_SCHEMA,
-      // Work tier, and stated rather than inherited. A lens reads a diff and judges it, which is
-      // squarely mid-tier work — no lens synthesises across the others, so none earns the head tier.
-      // Leaving this out is not a neutral default: an omitted model inherits the session model, and
-      // one review multiplies that by the lens count. A PreToolUse guard rejects the omission outright.
-      model: "sonnet"
+      // Stated, never inherited. A lens reads a diff and judges it, which is mid-tier work, so the
+      // default is the work tier; the config may name a tier per lens (correctness walks every path
+      // of a changed method and runs on opus). Leaving this out is not a neutral default: an omitted
+      // model inherits the session model, and one review multiplies that by the lens count. A
+      // PreToolUse guard rejects the omission outright.
+      model: lensModelOf(entry)
     })
   );
 }

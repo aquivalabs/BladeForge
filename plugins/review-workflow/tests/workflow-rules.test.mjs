@@ -835,6 +835,25 @@ console.log("\nsamples");
   checkEqual("samples: and reports one sample", single.result?.perAgent?.[0]?.samples, 1);
 }
 
+// ── Group: lens model ──────────────────────────────────────────────────
+// RMA-511: a lens runs on the tier its config entry names (opus, sonnet,
+// haiku); with none, or with any other value, on sonnet. Every sample too.
+
+console.log("\nlens model");
+{
+  const modelsFor = async (overrides) => {
+    const run = await runWorkflow({
+      args: baseArgs({ round: 1, config: { agents: [lensEntry("solo", overrides)], evidenceCritic: false } }),
+      agents: { lens: lensResponse({ agentName: "solo" }) }
+    });
+    return run.calls.filter((call) => call.label.startsWith("lens:")).map((call) => call.opts.model);
+  };
+  checkEqual("model: a lens configured with opus dispatches on opus", await modelsFor({ model: "opus" }), ["opus"]);
+  checkEqual("model: a lens with no model dispatches on sonnet", await modelsFor({}), ["sonnet"]);
+  checkEqual("model: an unknown model falls back to sonnet", await modelsFor({ model: "gpt-9" }), ["sonnet"]);
+  checkEqual("model: every sample runs on the configured tier", await modelsFor({ model: "opus", samples: 2 }), ["opus", "opus"]);
+}
+
 // ── Group: safety defaults ──────────────────────────────────────────────
 // A project that never set blockAt keeps its safety lenses strict: leak,
 // security and security-scan block on a grounded minor by default.
