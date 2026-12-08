@@ -7,8 +7,9 @@
 // Exit 2 with a message on stderr refuses the tool call; any error inside the guard lets the call through.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** True when a shell command switches the branch of the checkout it runs in. */
 export function movesHead(command) {
@@ -65,7 +66,7 @@ function placeOf(cwd) {
   return { top, root: join(common, 'claude-sessions'), dir: join(common, 'claude-sessions', key) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = String(input.session_id || '');

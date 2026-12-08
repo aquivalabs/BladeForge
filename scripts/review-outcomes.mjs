@@ -4,8 +4,9 @@
 // fixed, repeated or fixer-disputed after a fix round; a key that blocked its run (the record's
 // `blocking`, which already applies the lens's blockAt) and was never resolved is open; the rest is advice. The numbers decide which lens keeps `blocking: true`.
 // Usage: node scripts/review-outcomes.mjs [dir]
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const OUTCOMES = ['fixed', 'repeated', 'fixer-disputed', 'open', 'advice'];
 
@@ -43,7 +44,7 @@ export function tally(journals) {
   return table;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2] || join('.review', 'outcomes');
   if (!existsSync(dir)) {
     console.log(`no journal at ${dir}`);
