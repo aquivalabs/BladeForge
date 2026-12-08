@@ -2,6 +2,8 @@
 // Gathers the inputs of one review run in the current checkout and writes the run copy of workflow.js,
 // so a model session only has to invoke it (RMA-16). The same steps /review takes by hand (review.md
 // steps 1–3): review-info, the diff, the secret scan, the lens checks and the repo gates, run-copy.
+// Checks and gates get REVIEW_CHANGED_FILES (a file listing the changed paths) and REVIEW_BASE, so they
+// can run only the tests the change touches; the full suite stays the repository's CI check.
 // Everything it writes goes under .review/tmp/, inside the checkout, where a read-only lens may look.
 // Usage: node review-prepare.mjs [--workflow-dir <dir>]   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
@@ -16,8 +18,8 @@ const TAIL_LINES = 60;
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
 const tail = (text) => String(text || '').split('\n').slice(-TAIL_LINES).join('\n');
-const run = (command) => {
-  const result = spawnSync('bash', ['-c', command], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const run = (command, env = {}) => {
+  const result = spawnSync('bash', ['-c', command], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } });
   return { exitCode: result.status ?? 1, output: tail(`${result.stdout || ''}${result.stderr || ''}`) };
 };
 
@@ -74,14 +76,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       return { path, added: Number(added) || 0, removed: Number(removed) || 0 };
     });
 
+  // Checks and gates judge only what changed: the full suite is the repository's own CI check (RMA-16).
+  const changedPath = join(tmp, 'changed.txt');
+  writeFileSync(changedPath, changedFiles.map((file) => file.path).join('\n'));
+  const scope = { REVIEW_CHANGED_FILES: changedPath, REVIEW_BASE: info.base };
+
   const rawConfigPath = resolve('.claude', 'review.config.json');
   const raw = JSON.parse(readFileSync(rawConfigPath, 'utf8'));
   const config = mergeConfig(info.config, raw);
   const machineFacts = {};
   for (const agent of config.agents.filter((entry) => entry.enabled !== false && (entry.checks || []).length)) {
-    machineFacts[agent.name] = agent.checks.map((check) => ({ ...check, ...run(check.command) }));
+    machineFacts[agent.name] = agent.checks.map((check) => ({ ...check, ...run(check.command, scope) }));
   }
-  const gateResults = (raw.gates || []).length ? raw.gates.map((gate) => ({ ...gate, ...run(gate.command) })) : null;
+  const gateResults = (raw.gates || []).length ? raw.gates.map((gate) => ({ ...gate, ...run(gate.command, scope) })) : null;
   const added = git('diff', '--name-only', '--diff-filter=A', `${info.base}..HEAD`, '--', '.review/lens-stats/')
     .split('\n')
     .filter(Boolean).length;

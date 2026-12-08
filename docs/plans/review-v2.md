@@ -83,6 +83,8 @@ flowchart LR
 - **Same base as CI.** The wrapper runs `git fetch origin main` and passes `--base origin/main` to `review-info` and `review-attest`, so the hash it attests is the one CI's `review-gate --base origin/main` recomputes.
 - **Limits.** One job at a time per machine across branches (a second waits); 60 minutes per job; `--max-budget-usd` per run. On any limit or failure, the job ends with a notification.
 
+- **Tests: affected only.** Checks and gates run with `REVIEW_CHANGED_FILES` and `REVIEW_BASE` and are written to run only the tests the change touches. The full suite is the repository's required CI check, waited for there, never re-run by the review (maintainer, 2026-12-08).
+
 ### 3. A review run decides by rule
 
 - **Verify before report.** The evidence critic stays on; a refuted finding is not reported.
