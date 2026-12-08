@@ -9,9 +9,9 @@
 // Usage: node review-prepare.mjs   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
@@ -73,6 +73,25 @@ export function trustedCommands(baseRaw, raw) {
     checks: new Map((source.agents || []).map((agent) => [agent.name, agent.checks || []])),
     gates: source.gates || [],
   };
+}
+
+/** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
+ * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
+ * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
+export function copyProjectLenses(dirs, mainRoot, agentsDir) {
+  const names = [];
+  for (const dir of dirs || []) {
+    const from = resolve(mainRoot, dir);
+    if (!existsSync(from)) {
+      console.error(`review-prepare: WARNING — lens dir ${dir} not found at ${from}`);
+      continue;
+    }
+    for (const file of readdirSync(from).filter((entry) => /^review-.+\.md$/.test(entry))) {
+      copyFileSync(join(from, file), join(agentsDir, file));
+      names.push(file.slice('review-'.length, -'.md'.length));
+    }
+  }
+  return names;
 }
 
 /** RMA-511: the correctness lens walks each changed method; it runs on opus. */
@@ -158,6 +177,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
   const agentsDir = join(tmp, 'agents');
   cpSync(agentsSource, agentsDir, { recursive: true });
+  const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
+  for (const name of copyProjectLenses(raw.lensDirs, mainRoot, agentsDir)) console.error(`review-prepare: project lens ${name}`);
   const args = {
     base: info.base,
     hash: info.hash,
