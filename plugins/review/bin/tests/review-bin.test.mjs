@@ -4,6 +4,11 @@
 import { findingKey, outcomesOf } from '../review-record.mjs';
 import { mergeConfig } from '../review-prepare.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 let pass = 0;
 let fail = 0;
@@ -16,6 +21,59 @@ const check = (desc, actual, expected) => {
 check('key drops the line', findingKey('docs', 'README.md:12'), 'docs:README.md');
 check('key drops a line range', findingKey('docs', 'a/b.ts:3-9'), 'docs:a/b.ts');
 check('key keeps a path with no line', findingKey('leak', 'x.md'), 'leak:x.md');
+check('key stops at the first line of several', findingKey('docs', 'docs/a.md:38 and :257'), 'docs:docs/a.md');
+
+// The scripts' entry guard: run through a path with a space that is also a symlink, main must still run.
+const linkDir = join(mkdtempSync(join(tmpdir(), 'review bin ')), 'linked scripts');
+symlinkSync(fileURLToPath(new URL('../../../../scripts/', import.meta.url)), linkDir);
+const missing = join(tmpdir(), 'no-such-journal-dir');
+check(
+  'entry guard runs main through a space and a symlink',
+  execFileSync('node', [join(linkDir, 'review-outcomes.mjs'), missing], { encoding: 'utf8' }).trim(),
+  `no journal at ${missing}`
+);
+
+// The record's verdict word: a failed run with no blocking finding is "stuck", not a fix round.
+const record = fileURLToPath(new URL('../review-record.mjs', import.meta.url));
+const verdictOf = (result) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'record-'));
+  mkdirSync(join(cwd, '.review', 'tmp'), { recursive: true });
+  writeFileSync(join(cwd, 'result.json'), JSON.stringify(result));
+  return execFileSync('node', [record, '--result', 'result.json', '--hash', 'h', '--branch', 'b', '--run', '1'], { cwd, encoding: 'utf8' });
+};
+const lens = (findings) => ({ name: 'security', dispatched: true, verdict: findings.length ? 'FAIL' : 'PASS', blockAt: 'major', findings });
+check('record: attest is pass', verdictOf({ attest: true, perAgent: [lens([])] }), 'pass');
+check('record: a blocking finding is fail', verdictOf({ attest: false, perAgent: [lens([{ severity: 'major', where: 'a.js:3', problem: 'p' }])] }), 'fail');
+check('record: no attest and no blocking finding is stuck', verdictOf({ attest: false, perAgent: [lens([{ severity: 'minor', where: 'a.js:3', problem: 'p' }])] }), 'stuck');
+check('record: no perAgent is broken', verdictOf({ attest: false }), 'broken');
+
+// The fixer guard with the wrapper's own journal already dirty before the fixer runs (fixture S3).
+const guard = fileURLToPath(new URL('../fixer-guard.sh', import.meta.url));
+const guardRepo = () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'guard-'));
+  const sh = (command) => execFileSync('bash', ['-c', command], { cwd, encoding: 'utf8' });
+  sh('git init -q && git config user.email t@example.com && git config user.name t && printf "a\\n" > a.js && git add -A && git commit -qm init');
+  sh('mkdir -p .review/lens-stats && printf "{}\\n" > .review/lens-stats/h.jsonl');
+  const outside = mkdtempSync(join(tmpdir(), 'guard-state-'));
+  writeFileSync(join(outside, 'findings.json'), JSON.stringify([{ key: 'security:a.js', where: 'a.js:1' }]));
+  sh(`git status --porcelain --untracked-files=all | sed -E "s/^.. //" | while read f; do echo "$f $(git hash-object -- "$f")"; done > "${join(outside, 'baseline')}"`);
+  return { cwd, sh, outside };
+};
+const guardSays = ({ cwd, outside }) => {
+  try {
+    const env = { ...process.env, FIXER_BASELINE: join(outside, 'baseline') };
+    return execFileSync('bash', [guard, join(outside, 'findings.json'), '40'], { cwd, encoding: 'utf8', env }).trim().split(' — ')[0];
+  } catch (error) {
+    return String(error.stdout).trim().split(' — ')[0];
+  }
+};
+{
+  const repo = guardRepo();
+  repo.sh('printf "b\\n" > a.js');
+  check('guard: a fix to a named file passes beside an unchanged journal', guardSays(repo), 'fixer-guard: ok');
+  repo.sh('printf "{}\\n{}\\n" > .review/lens-stats/h.jsonl');
+  check('guard: a journal the fixer changed is refused', guardSays(repo), 'fixer-guard: refused');
+}
 
 const at = 't';
 check(

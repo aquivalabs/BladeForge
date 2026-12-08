@@ -31,6 +31,22 @@ mkdir -p "$SNAP" && cp -R "$BIN" "$SNAP/bin" && BIN="$SNAP/bin"
 
 cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$CONFIG" "$1" "$2"; }
 say() { echo "$(date '+%F %T') $*"; }
+# Every model session of the job: none of the developer's own settings, plugins, hooks or MCP servers,
+# so the review judges the same way on every machine (as scripts/hillclimb/sandbox-lib.mjs isolates).
+ISOLATION=(--setting-sources project --strict-mcp-config)
+# Runs a command for at most what is left of the job's time limit; a hung model session is killed.
+bounded() {
+  local left=$(( LIMIT - ($(date +%s) - START) ))
+  [ "$left" -gt 0 ] || return 124
+  "$@" &
+  local pid=$!
+  ( sleep "$left"; pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null ) &
+  local dog=$!
+  wait "$pid"
+  local code=$?
+  kill "$dog" 2>/dev/null
+  return "$code"
+}
 notify() {
   say "NOTIFY: $1"
   # Text goes in as arguments, never into the AppleScript source: a ref name may hold a quote.
@@ -56,7 +72,8 @@ cleanup() {
     git -C "$ROOT" branch -D "worktree-$NAME" >/dev/null 2>&1 || true
   fi
   if [ -f "$LOCK" ] && [ "$(cut -d' ' -f1 < "$LOCK")" = "$$" ]; then rm -f "$LOCK"; fi
-  rmdir "$QUEUE" 2>/dev/null || true
+  # Only the job that holds the machine queue releases it.
+  if [ "$(cat "$QUEUE/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$QUEUE"; fi
   rm -rf "$SNAP"
 }
 trap cleanup EXIT
@@ -70,16 +87,29 @@ for _ in $(seq 1 120); do
 done
 if [ -z "$landed" ]; then notify "review not started: the push of ${SHA:0:7} did not land"; exit 1; fi
 
-# One job at a time on this machine.
-until mkdir "$QUEUE" 2>/dev/null; do sleep 10; done
+# One job at a time on this machine. A queue whose holder died (crash, reboot, SIGKILL) is taken over.
+until mkdir "$QUEUE" 2>/dev/null; do
+  holder=$(cat "$QUEUE/pid" 2>/dev/null)
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$QUEUE"; continue; fi
+  sleep 10
+done
+echo $$ > "$QUEUE/pid"
 
 START=$(date +%s)
 
-# The built-in worktree, moved onto the pushed head.
-(cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 --allowedTools "" < /dev/null >/dev/null 2>&1) || true
+# The built-in worktree lives inside the checkout, and the run's scratch inside the worktree: keep both
+# out of every `git add -A` (the developer's, and this job's own .review/ commits) where .gitignore does not.
+for ignored in .claude/worktrees/ .review/tmp/; do
+  if ! git -C "$ROOT" check-ignore -q "${ignored}x"; then
+    mkdir -p "$COMMON/info" && echo "$ignored" >> "$COMMON/info/exclude"
+  fi
+done
+(cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 "${ISOLATION[@]}" --allowedTools "" < /dev/null >/dev/null 2>&1) || true
 if [ ! -d "$WT" ]; then notify "review not started: no worktree"; exit 1; fi
 cd "$WT" || exit 1
 git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || { notify "review not started: cannot check out ${SHA:0:7}"; exit 1; }
+# A worktree left by a crashed job for the same head may hold its last run's findings.
+rm -rf .review/tmp
 git fetch -q "$REMOTE" main
 # The reviewed commit's own config, not the developer's checkout.
 CONFIG="$WT/.claude/review.config.json"
@@ -101,8 +131,8 @@ while :; do
   }
   hash=$(node -e 'console.log(JSON.parse(process.argv[1]).hash)' "$prep")
   say "reviewer $(node -e 'console.log(JSON.parse(process.argv[1]).reviewer)' "$prep"), diff ${hash:0:12}"
-  claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
-    --permission-mode default --allowedTools "${LENS_TOOLS[@]}" --max-budget-usd "$BUDGET" \
+  bounded claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
+    "${ISOLATION[@]}" --permission-mode default --allowedTools "${LENS_TOOLS[@]}" --max-budget-usd "$BUDGET" \
     --output-format json < /dev/null > .review/tmp/session.json 2> .review/tmp/session.err
   node -e '
     const s = JSON.parse(require("fs").readFileSync(".review/tmp/session.json", "utf8"));
@@ -112,7 +142,11 @@ while :; do
   ' 2>/dev/null || true
   verdict=$(node "$BIN/review-record.mjs" --result .review/tmp/result.json --hash "$hash" --branch "$BRANCH" --run "$run")
 
-  if [ "$verdict" = "broken" ]; then notify "review stopped: the review run returned no result"; exit 1; fi
+  case "$verdict" in
+    pass | fail) ;;
+    stuck) notify "needs maintainer: the review failed with no finding the fixer can act on (a red gate or a refused criterion; see the log)"; exit 1 ;;
+    *) notify "review stopped: the review run returned no result"; exit 1 ;;
+  esac
 
   if [ "$verdict" = "pass" ]; then
     node -e '
@@ -154,10 +188,18 @@ while :; do
   say "fix round $run"
   # The guard's allow-list is a copy outside the worktree: the fixer may write anything inside it.
   cp .review/tmp/findings.json "$SNAP/findings.json"
-  claude -p "$(cat "$BIN/fixer-prompt.md")" \
-    --permission-mode acceptEdits --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" "Edit(./**)" "Write(./**)" \
+  # What is dirty now is this job's own journal, not the fixer's edit: the guard skips it while unchanged.
+  git status --porcelain --untracked-files=all | sed -E 's/^.. //; s/^.* -> //' | grep -v '^\.review/tmp/' |
+    while IFS= read -r file; do echo "$file $(git hash-object -- "$file")"; done > "$SNAP/baseline"
+  bounded claude -p "$(cat "$BIN/fixer-prompt.md")" \
+    "${ISOLATION[@]}" --permission-mode acceptEdits --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" "Edit(./**)" "Write(./**)" \
     --max-budget-usd "$BUDGET" --output-format json < /dev/null > .review/tmp/fixer.json 2> .review/tmp/fixer.err
-  if ! "$BIN/fixer-guard.sh" "$SNAP/findings.json" "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
+  if [ $(( $(date +%s) - START )) -ge "$LIMIT" ]; then
+    git checkout -q -- . && git clean -qfd -e .review
+    notify "review stopped: the fixer ran out of the time limit"
+    exit 1
+  fi
+  if ! FIXER_BASELINE="$SNAP/baseline" "$BIN/fixer-guard.sh" "$SNAP/findings.json" "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
     git checkout -q -- . && git clean -qfd -e .review/tmp
     notify "needs maintainer: the fixer's edits were refused"
     exit 1
@@ -175,8 +217,9 @@ while :; do
     # shellcheck disable=SC2086
     git add -- $files && git commit -q -m "fixup(${key%%:*}): $key"
   done
-  if [ -n "$(git status --porcelain --untracked-files=all -- . ':!.review/tmp')" ]; then
-    git add -A -- . ':!.review/tmp' && git commit -q -m "fixup(review): unattributed edits"
+  # .review/ stays uncommitted until the attestation or journal commit; only code goes in a fixup.
+  if [ -n "$(git status --porcelain --untracked-files=all -- . ':!.review')" ]; then
+    git add -A -- . ':!.review' && git commit -q -m "fixup(review): unattributed edits"
   fi
   remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
   if ! git merge-base --is-ancestor "$remote_head" HEAD; then say "the branch moved on the remote; leaving it to the newer job"; exit 0; fi

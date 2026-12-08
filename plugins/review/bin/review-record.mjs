@@ -4,14 +4,16 @@
 // .review/outcomes/<branch>.jsonl, and writes .review/tmp/findings.json (the blocking findings, fields
 // only) and .review/tmp/problems.md (their model-written text, quoted as untrusted data) for the fixer.
 // Usage: node review-record.mjs --result <result.json> --hash <diffHash> --branch <name> --run <n>
-// Prints one word: "pass" (attest), "fail" (blocking findings left) or "broken" (no usable result).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Prints one word: "pass" (attest), "fail" (blocking findings left), "stuck" (no attest and no blocking
+// finding: a red gate or a refused criterion the fixer cannot act on) or "broken" (no usable result).
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 /** A finding's journal key: the lens and the file, so it survives fixups that move lines and
  * reruns that reword the text. */
-export const findingKey = (lens, where) => `${lens}:${String(where || '').replace(/:\d+(-\d+)?$/, '')}`;
+export const findingKey = (lens, where) => `${lens}:${String(where || '').replace(/:\d.*$/, '')}`;
 
 /** The keys a previous run sent to the fixer, and what the fixer said about each. */
 const readJson = (path, fallback) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback);
@@ -25,7 +27,7 @@ export function outcomesOf(previousKeys, fixes, currentKeys, at, run) {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: { result: { type: 'string' }, hash: { type: 'string' }, branch: { type: 'string' }, run: { type: 'string' } },
     strict: true,
@@ -117,5 +119,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       .map((finding) => `- **${finding.lens}** ${finding.severity} \`${finding.where}\`: ${String(finding.problem || '').split('\n')[0]}`)
       .join('\n')
   );
-  process.stdout.write(result.attest === true ? 'pass' : 'fail');
+  // A failed run with no blocking finding (a red gate, a refused criterion) gives the fixer nothing to act on.
+  process.stdout.write(result.attest === true ? 'pass' : blocking.length ? 'fail' : 'stuck');
 }

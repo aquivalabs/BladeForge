@@ -9,10 +9,11 @@
 // Usage: node review-prepare.mjs   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 const HARNESS = 'bladeforge-review-harness@0.3.2';
 const TAIL_LINES = 60;
@@ -75,7 +76,7 @@ export function freshenClone(clone) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   parseArgs({ options: {}, strict: true });
   const workflowDir = findWorkflowDir();
   const agentsSource = join(workflowDir, '..', 'review', 'agents');
@@ -139,5 +140,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   execFileSync('node', [join(workflowDir, 'run-copy.mjs'), '--args', argsPath, '--agents-dir', agentsSource, '--config', rawConfigPath, '--out', wf], {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
+  if (!existsSync(wf)) {
+    console.error(`review-prepare: run-copy.mjs wrote no ${wf}`);
+    process.exit(2);
+  }
   process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer }));
 }
