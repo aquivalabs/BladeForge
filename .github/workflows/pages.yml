@@ -5,16 +5,9 @@ name: pages
 # catalog.json would never fire. The workflow_run trigger below is the fix: it fires
 # on scout-publish COMPLETING (not on its [skip ci] commit's push), so the showcase
 # rebuilds immediately after every catalog regeneration. The daily schedule stays as a
-# belt-and-suspenders fallback; the push trigger covers the generator and skill edits.
+# belt-and-suspenders fallback. There is no push trigger: scout-publish runs on every push
+# to main, so a push trigger only started a second build per merge, on the old catalog (RMA-498).
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/gen_showcase.py"
-      - "plugins/**/SKILL.md"
-      - "showcase/**"
-      - "scripts/gen-previews.mjs"
-      - ".github/workflows/pages.yml"
   workflow_run:
     workflows: ["scout-publish"]
     types: [completed]
