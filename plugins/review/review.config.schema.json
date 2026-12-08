@@ -46,6 +46,10 @@
       ],
       "description": "When a push starts the background review (RMA-16): `pr` (default) when the branch has an open PR, `push` on every branch push, `manual` never."
     },
+    "base": {
+      "type": "string",
+      "description": "The branch the background review compares against (RMA-519), e.g. `develop`. Unset: the open PR's base branch, else `main`."
+    },
     "skipBranches": {
       "type": "array",
       "items": { "type": "string" },
