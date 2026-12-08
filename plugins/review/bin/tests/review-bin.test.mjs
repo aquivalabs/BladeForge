@@ -89,6 +89,14 @@ const guardSays = ({ cwd, findings }) => {
   check('lens dirs: the names copied, non-lens files ignored', names.sort(), ['billing', 'correctness']);
   check('lens dirs: a project lens replaces the built-in of the same name', readFileSync(join(agents, 'review-correctness.md'), 'utf8'), 'project');
   check('lens dirs: none configured copies nothing', copyProjectLenses(undefined, main, agents), []);
+  const outside = mkdtempSync(join(tmpdir(), 'lens-outside-'));
+  writeFileSync(join(outside, 'review-security.md'), 'a branch picks its own judge');
+  check('lens dirs: an absolute path or ../ outside the checkout is skipped', copyProjectLenses([outside, `../${outside.split('/').pop()}`], main, agents), []);
+  check(
+    'lens dirs come from the base config, not the branch',
+    trustedCommands({ lensDirs: ['.git/local-review/lenses'] }, { lensDirs: ['../elsewhere'] }).lensDirs,
+    ['.git/local-review/lenses']
+  );
 }
 
 // Which pushed branches start a job (RMA-516): the default branch never; anything else unless the project

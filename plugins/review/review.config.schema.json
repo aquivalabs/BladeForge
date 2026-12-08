@@ -53,7 +53,7 @@
     "lensDirs": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Directories of the project's own lens contracts (`review-<name>.md`), relative to the main checkout, e.g. `.git/local-review/lenses` (RMA-520). A contract with a built-in lens's name replaces it for this project; a new name adds a lens, which `agents` then lists like any other."
+      "description": "Directories of the project's own lens contracts (`review-<name>.md`), relative to the main checkout and never outside it, e.g. `.git/local-review/lenses` (RMA-520). Read from the base branch's config, like checks and gates, so a branch cannot choose the contracts that judge it. A contract with a built-in lens's name replaces it for this project; a new name adds a lens, which `agents` then lists like any other."
     },
     "skipBranches": {
       "type": "array",
