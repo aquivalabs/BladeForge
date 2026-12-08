@@ -11,6 +11,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Secret scan (deterministic review gate)
-        # Self-contained: fetch + run the latest published harness; not tied to any repo scripts.
-        run: npx -y -p bladeforge-review-harness@latest review-gate --base origin/main --secrets-only
+      - name: Attestation for this diff + secret scan
+        # RMA-16: the background review's PASS attestation for the PR's diff is what merge needs.
+        run: npx -y -p bladeforge-review-harness@0.3.2 review-gate --base origin/main

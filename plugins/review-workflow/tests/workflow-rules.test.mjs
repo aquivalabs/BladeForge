@@ -1009,6 +1009,44 @@ console.log("\nskills");
   check("skills: a lens with no configured skill is unaffected", none.result?.attest === true);
 }
 
+// ── Group: severity verdict ─────────────────────────────────────────────
+// RMA-16: `config.verdict: "severity"` — a grounded blocker or major in a
+// blocking lens fails it; minors never do; an ungrounded one is demoted;
+// `blocking: false` makes the lens advisory.
+
+console.log("\nseverity verdict");
+{
+  const args = (agentOverrides = {}) =>
+    baseArgs({ round: 1, config: { verdict: "severity", agents: [lensEntry("solo", { threshold: 100, ...agentOverrides })] } });
+  const major = finding({ severity: "major", where: "src/a.ts:3", scenario: "breaks src/other.ts too" });
+  const run = async (findings, overrides) =>
+    runWorkflow({ args: args(overrides), agents: { "lens:solo": lensResponse({ agentName: "solo", findings }) } });
+
+  const failed = await run([major]);
+  checkEqual("severity: a grounded major fails the lens", failed.result?.perAgent?.[0]?.verdict, "FAIL");
+  check("severity: and the gate does not attest", failed.result?.attest === false);
+
+  const minors = await run([1, 2, 3, 4, 5].map((n) => finding({ where: `src/m${n}.ts:1` })));
+  checkEqual("severity: five minors pass, whatever the threshold", minors.result?.perAgent?.[0]?.verdict, "PASS");
+  check("severity: minors attest", minors.result?.attest === true);
+
+  const ungrounded = await run([finding({ severity: "major", where: "src/a.ts", scenario: "breaks src/other.ts too" })]);
+  checkEqual("severity: a major with no line is demoted and passes", ungrounded.result?.perAgent?.[0]?.verdict, "PASS");
+  checkEqual("severity: the demotion says why", ungrounded.result?.perAgent?.[0]?.demotions?.[0]?.reason, "ungrounded");
+
+  const noEvidence = await run([finding({ severity: "blocker", where: "src/a.ts:1", evidence: "" })]);
+  checkEqual("severity: a blocker with no evidence is demoted and passes", noEvidence.result?.perAgent?.[0]?.verdict, "PASS");
+
+  const advisory = await run([major], { blocking: false });
+  checkEqual("severity: a non-blocking lens passes on a major", advisory.result?.perAgent?.[0]?.verdict, "PASS");
+
+  const legacy = await runWorkflow({
+    args: baseArgs({ round: 1, config: { agents: [lensEntry("solo", { threshold: 100 })] } }),
+    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [finding({ where: "src/a.ts:1" })] }) }
+  });
+  checkEqual("severity: without the key, the score and threshold still decide", legacy.result?.perAgent?.[0]?.verdict, "FAIL");
+}
+
 // ── Summary ──────────────────────────────────────────────────────────
 
 console.log(`\n${pass} passed, ${fail} failed`);

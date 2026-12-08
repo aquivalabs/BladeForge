@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# The background review job for one pushed branch head (RMA-16, docs/plans/review-v2.md).
+# Started detached by the pre-push hook. Waits for the push to land, reviews the head in a built-in
+# Claude Code worktree, runs up to two fix rounds, and on a pass commits and pushes the attestation.
+# Models judge and edit; this script does every commit, push, lock and notification.
+# Usage: review-bg.sh <remote> <branch> <sha>
+set -uo pipefail
+REMOTE=$1
+BRANCH=$2
+SHA=$3
+BIN=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(git rev-parse --show-toplevel)
+STATE="$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir)" && pwd)/review"
+SAFE=${BRANCH//\//-}
+LOCK="$STATE/$SAFE.lock"
+QUEUE="$STATE/.machine.lock"
+NAME="review-$SAFE-${SHA:0:7}"
+WT="$ROOT/.claude/worktrees/$NAME"
+mkdir -p "$STATE"
+
+cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$ROOT/.claude/review.config.json" "$1" "$2"; }
+say() { echo "$(date '+%F %T') $*"; }
+notify() {
+  say "NOTIFY: $1"
+  osascript -e "display notification \"$1\" with title \"review: $BRANCH\"" >/dev/null 2>&1 ||
+    notify-send "review: $BRANCH" "$1" >/dev/null 2>&1 || true
+}
+
+# One job per branch: a newer push stops the older job.
+if [ -f "$LOCK" ]; then
+  read -r OLD_PID _ < "$LOCK" || true
+  if [ -n "${OLD_PID:-}" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+    pkill -TERM -P "$OLD_PID" 2>/dev/null || true
+    kill -TERM "$OLD_PID" 2>/dev/null || true
+  fi
+fi
+echo "$$ $SHA" > "$LOCK"
+
+cleanup() {
+  pkill -TERM -P $$ 2>/dev/null || true
+  if [ -d "$WT" ]; then
+    git -C "$ROOT" worktree remove --force --force "$WT" >/dev/null 2>&1 || true
+    git -C "$ROOT" branch -D "worktree-$NAME" >/dev/null 2>&1 || true
+  fi
+  if [ -f "$LOCK" ] && [ "$(cut -d' ' -f1 < "$LOCK")" = "$$" ]; then rm -f "$LOCK"; fi
+  rmdir "$QUEUE" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'say "stopped by a newer push"; exit 0' TERM
+
+# Did the push land?
+landed=""
+for _ in $(seq 1 120); do
+  if [ "$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)" = "$SHA" ]; then landed=1; break; fi
+  sleep 5
+done
+if [ -z "$landed" ]; then notify "review not started: the push of ${SHA:0:7} did not land"; exit 1; fi
+
+# One job at a time on this machine.
+until mkdir "$QUEUE" 2>/dev/null; do sleep 10; done
+
+BUDGET=$(cfg budget.perRunUsd 5)
+MAX_LINES=$(cfg fixer.maxLinesPerFinding 40)
+PROTECTED=()
+while IFS= read -r path; do [ -n "$path" ] && PROTECTED+=("$path"); done < <(cfg fixer.protectedPaths "")
+START=$(date +%s)
+LIMIT=$(( $(cfg budget.jobMinutes 60) * 60 ))
+
+# The built-in worktree, moved onto the pushed head.
+(cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 --allowedTools "" < /dev/null >/dev/null 2>&1) || true
+if [ ! -d "$WT" ]; then notify "review not started: no worktree"; exit 1; fi
+cd "$WT" || exit 1
+git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || { notify "review not started: cannot check out ${SHA:0:7}"; exit 1; }
+git fetch -q "$REMOTE" main
+
+LENS_TOOLS=(Workflow "Read(./**)" "Grep(./**)" "Glob(./**)" Skill "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)")
+run=1
+while :; do
+  if [ $(( $(date +%s) - START )) -gt "$LIMIT" ]; then notify "review stopped: over the time limit"; exit 1; fi
+  say "review run $run on $(git rev-parse --short HEAD)"
+  prep=$(node "$BIN/review-prepare.mjs" ${REVIEW_WORKFLOW_DIR:+--workflow-dir "$REVIEW_WORKFLOW_DIR"}) || {
+    code=$?
+    [ "$code" = 3 ] && notify "review stopped: the secret scan found a secret" || notify "review stopped: inputs failed (exit $code)"
+    exit 1
+  }
+  hash=$(node -e 'console.log(JSON.parse(process.argv[1]).hash)' "$prep")
+  claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
+    --permission-mode default --allowedTools "${LENS_TOOLS[@]}" --max-budget-usd "$BUDGET" \
+    --output-format json < /dev/null > .review/tmp/session.json 2> .review/tmp/session.err
+  node -e '
+    const s = JSON.parse(require("fs").readFileSync(".review/tmp/session.json", "utf8"));
+    const text = String(s.result || "");
+    const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+    require("fs").writeFileSync(".review/tmp/result.json", json);
+  ' 2>/dev/null || true
+  verdict=$(node "$BIN/review-record.mjs" --result .review/tmp/result.json --hash "$hash" --branch "$BRANCH" --run "$run")
+
+  if [ "$verdict" = "broken" ]; then notify "review stopped: the review run returned no result"; exit 1; fi
+
+  if [ "$verdict" = "pass" ]; then
+    node -e '
+      const r = JSON.parse(require("fs").readFileSync(".review/tmp/result.json", "utf8"));
+      const per = {}; for (const a of r.perAgent) per[a.name] = { score: a.score, verdict: a.verdict };
+      console.log(JSON.stringify(per));
+    ' > .review/tmp/per.json
+    npx -y -p bladeforge-review-harness@0.3.2 review-attest "$(cat .review/tmp/per.json)" >/dev/null
+    git add -A .review/
+    git commit -q -m "chore: review attestation" || true
+  else
+    if [ "$run" -ge 3 ]; then
+      git add -A .review/
+      git commit -q -m "chore: review journal" || true
+    fi
+  fi
+
+  # Everything below pushes: only when the remote still holds what this job last saw.
+  remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
+  if ! git merge-base --is-ancestor "$remote_head" HEAD 2>/dev/null; then say "the branch moved on the remote; leaving it to the newer job"; exit 0; fi
+
+  if [ "$verdict" = "pass" ]; then
+    REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH" || { notify "review passed, but pushing the attestation failed"; exit 1; }
+    [ -s .review/tmp/advice.md ] && gh pr comment "$BRANCH" --body-file .review/tmp/advice.md >/dev/null 2>&1
+    notify "review passed"
+    exit 0
+  fi
+
+  if [ "$run" -ge 3 ]; then
+    REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH" || true
+    { echo "Background review: still failing after two fix rounds. Needs the maintainer."; echo; cat .review/tmp/problems.md; } > .review/tmp/left.md
+    gh pr comment "$BRANCH" --body-file .review/tmp/left.md >/dev/null 2>&1
+    gh pr edit "$BRANCH" --add-label needs-maintainer >/dev/null 2>&1
+    notify "needs maintainer: still failing after two fix rounds"
+    exit 1
+  fi
+
+  # A fix round.
+  say "fix round $run"
+  claude -p "$(cat "$BIN/fixer-prompt.md")" \
+    --permission-mode acceptEdits --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" "Edit(./**)" "Write(./**)" \
+    --max-budget-usd "$BUDGET" --output-format json < /dev/null > .review/tmp/fixer.json 2> .review/tmp/fixer.err
+  if ! "$BIN/fixer-guard.sh" .review/tmp/findings.json "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
+    git checkout -q -- . && git clean -qfd -e .review/tmp
+    notify "needs maintainer: the fixer's edits were refused"
+    exit 1
+  fi
+  node -e '
+    const fixes = JSON.parse(require("fs").readFileSync(".review/tmp/fixes.json", "utf8") || "{}");
+    const seen = new Set();
+    for (const [key, f] of Object.entries(fixes)) {
+      if (f.status !== "fixed") continue;
+      const files = (f.files || []).filter((p) => !seen.has(p));
+      files.forEach((p) => seen.add(p));
+      if (files.length) console.log([key, ...files].join("\t"));
+    }
+  ' | while IFS=$'\t' read -r key files; do
+    # shellcheck disable=SC2086
+    git add -- $files && git commit -q -m "fixup(${key%%:*}): $key"
+  done
+  if [ -n "$(git status --porcelain --untracked-files=all -- . ':!.review/tmp')" ]; then
+    git add -A -- . ':!.review/tmp' && git commit -q -m "fixup(review): unattributed edits"
+  fi
+  remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
+  if ! git merge-base --is-ancestor "$remote_head" HEAD; then say "the branch moved on the remote; leaving it to the newer job"; exit 0; fi
+  REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH" || { notify "fixups could not be pushed"; exit 1; }
+  run=$((run + 1))
+done

@@ -26,12 +26,14 @@ cp "$SCRIPT_DIR/review.config.schema.json" "$TARGET/.claude/review.config.schema
 HOOK="$TARGET/.husky/pre-push"
 if [ -f "$HOOK" ]; then
   if grep -q 'review-gate' "$HOOK"; then
-    echo "kept .husky/pre-push (already invokes the review gate)"
+    echo "kept .husky/pre-push (already invokes the review gate — compare it with templates/husky-pre-push for the background review)"
   else
     {
       echo ""
-      echo "# Review gate (added by review plugin install) — passing /review attestation + secret scan."
-      echo 'npx -y -p bladeforge-review-harness@latest review-gate'
+      echo "# Review (added by review plugin install, RMA-16) — secret scan, then the background review."
+      echo "# This line reads the pushed refs from stdin: put it where no earlier command consumes them."
+      echo 'npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only'
+      echo 'bash "$HOME/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh" "$1"'
     } >> "$HOOK"
     chmod +x "$HOOK"
     echo "extended .husky/pre-push with the review gate (kept your existing checks)"
@@ -48,7 +50,7 @@ WF="$TARGET/.github/workflows/review-gate.yml"
 if [ -f "$WF" ]; then
   grep -q 'review-gate' "$WF" \
     && echo "kept .github/workflows/review-gate.yml (already runs the review gate)" \
-    || echo "kept .github/workflows/review-gate.yml (exists — NOT overwritten; add 'npx -y -p bladeforge-review-harness@latest review-gate --secrets-only' yourself if missing)"
+    || echo "kept .github/workflows/review-gate.yml (exists — NOT overwritten; add 'npx -y -p bladeforge-review-harness@0.3.2 review-gate --base origin/main' yourself if missing)"
 else
   cp "$SCRIPT_DIR/templates/review-gate.yml" "$WF"
   echo "created .github/workflows/review-gate.yml"

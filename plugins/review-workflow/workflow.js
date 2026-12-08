@@ -83,6 +83,9 @@ const cumulativeAttempt = Number.isInteger(attempt) && attempt > 0 ? attempt : r
 // NOT lower the bar: a genuinely green round at the cap still attests; a still-red one
 // refuses AND says it will not loop again.
 const CONVERGENCE_CAP = 6;
+// RMA-16: with `config.verdict: "severity"` only a grounded blocker or major in a blocking lens fails it.
+const SEVERITY_VERDICT = config?.verdict === "severity";
+const GROUNDED_WHERE = /:\d+/;
 
 // ── The forced response schema ──────────────────────────────────────
 // One object, passed to every dispatched lens unchanged. `evidence` is
@@ -716,6 +719,12 @@ function scoreLens(entry) {
       demotions.push({ where: decorated.where, from: "major", to: "minor" });
       decorated.severity = "minor";
     }
+    const blocks = decorated.severity === "blocker" || decorated.severity === "major";
+    const grounded = GROUNDED_WHERE.test(String(decorated.where || "")) && String(decorated.evidence || "").trim() !== "";
+    if (SEVERITY_VERDICT && blocks && !grounded) {
+      demotions.push({ where: decorated.where, from: decorated.severity, to: "minor", reason: "ungrounded" });
+      decorated.severity = "minor";
+    }
     return decorated;
   });
   const claims = Array.isArray(entry.response.claims) ? entry.response.claims : [];
@@ -740,10 +749,14 @@ function scoreLens(entry) {
   const ids = lensSkills(entry.entry || {});
   const skillsLoaded = ids.filter((id) => Boolean(skillText(id)));
   const skillsMissing = ids.filter((id) => !skillsLoaded.includes(id));
-  const verdict = score >= threshold && skillsMissing.length === 0 ? "PASS" : "FAIL";
+  const blocking = entry.entry?.blocking !== false;
+  const verdict = SEVERITY_VERDICT
+    ? skillsMissing.length === 0 && !(blocking && (counts.blocker > 0 || counts.major > 0)) ? "PASS" : "FAIL"
+    : score >= threshold && skillsMissing.length === 0 ? "PASS" : "FAIL";
   return {
     name: entry.name,
     dispatched: true,
+    blocking,
     skillsLoaded,
     skillsMissing,
     retried: entry.retried,
@@ -799,8 +812,9 @@ function applyRoundRules(scored) {
     deferredMajors = ranked.slice(3);
   }
   const deferredMinors = cumulativeAttempt >= 3 ? minors : [];
-  const reopensRound =
-    cumulativeAttempt < 3
+  const reopensRound = SEVERITY_VERDICT
+    ? scored.blocking !== false && (scored.counts.blocker > 0 || majors.length > 0)
+    : cumulativeAttempt < 3
       ? scored.counts.blocker > 0 || scored.counts.major > 0 || scored.counts.minor > 0
       : scored.counts.blocker > 0 || majors.length > 0;
   return { ...scored, carriedMajors, deferredMajors, deferredMinors, reopensRound };
@@ -1180,6 +1194,7 @@ const perAgent = roundAdjustedAgents.map((entry) => ({
   carried: entry.carried === true,
   retried: entry.retried,
   threshold: entry.threshold,
+  blocking: entry.blocking !== false,
   score: entry.score,
   verdict: entry.verdict,
   counts: entry.counts,

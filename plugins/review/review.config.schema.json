@@ -37,16 +37,75 @@
       "items": {
         "$ref": "#/definitions/gate"
       }
+    },
+    "verdict": {
+      "enum": [
+        "score",
+        "severity"
+      ],
+      "description": "How a lens's verdict is decided. `score` (default): score against the lens threshold. `severity` (RMA-16): only a grounded blocker or major in a blocking lens fails it."
+    },
+    "trigger": {
+      "enum": [
+        "pr",
+        "push",
+        "manual"
+      ],
+      "description": "When a push starts the background review (RMA-16): `pr` (default) when the branch has an open PR, `push` on every branch push, `manual` never."
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "perRunUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "`--max-budget-usd` for each model session of the background job."
+        },
+        "jobMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Wall-clock limit of one background job."
+        }
+      }
+    },
+    "fixer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxLinesPerFinding": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The fixer guard refuses more changed lines than this per finding."
+        },
+        "protectedPaths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Path prefixes the fixer may never change."
+        }
+      }
     }
   },
   "definitions": {
     "gate": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "command"],
+      "required": [
+        "name",
+        "command"
+      ],
       "properties": {
-        "name": { "type": "string", "description": "short label shown when the gate refuses (e.g. \"eval-gate\")" },
-        "command": { "type": "string", "description": "the shell command run over the change set; a non-zero exit blocks attestation" }
+        "name": {
+          "type": "string",
+          "description": "short label shown when the gate refuses (e.g. \"eval-gate\")"
+        },
+        "command": {
+          "type": "string",
+          "description": "the shell command run over the change set; a non-zero exit blocks attestation"
+        }
       }
     },
     "agent": {
@@ -93,7 +152,7 @@
         },
         "checks": {
           "type": "array",
-          "description": "Deterministic commands /review runs ONCE per round (step 2.5), whose results are handed to this lens as machine-verified facts. The deterministic half of the lens's subject \u2014 a paired-doc gate, a typecheck \u2014 so the lens spends judgment calls only on what a command cannot decide. A failing check is evidence for the lens to weigh, never a gate by itself.",
+          "description": "Deterministic commands /review runs ONCE per round (step 2.5), whose results are handed to this lens as machine-verified facts. The deterministic half of the lens's subject — a paired-doc gate, a typecheck — so the lens spends judgment calls only on what a command cannot decide. A failing check is evidence for the lens to weigh, never a gate by itself.",
           "items": {
             "type": "object",
             "required": [
@@ -112,6 +171,10 @@
               }
             }
           }
+        },
+        "blocking": {
+          "type": "boolean",
+          "description": "With `verdict: severity`: false makes the lens advisory — its findings are reported and journaled but never fail the review."
         }
       }
     },

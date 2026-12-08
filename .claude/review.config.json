@@ -115,5 +115,23 @@
       "rules": [],
       "pairedDocs": []
     }
-  ]
+  ],
+  "verdict": "severity",
+  "trigger": "pr",
+  "budget": {
+    "perRunUsd": 5,
+    "jobMinutes": 60
+  },
+  "fixer": {
+    "maxLinesPerFinding": 40,
+    "protectedPaths": [
+      ".github/",
+      "plugins/review/",
+      "plugins/review-workflow/",
+      "plugins/cerberus/",
+      "scripts/hillclimb/",
+      "hooks/",
+      ".claude/"
+    ]
+  }
 }

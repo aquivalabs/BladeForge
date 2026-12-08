@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Gathers the inputs of one review run in the current checkout and writes the run copy of workflow.js,
+// so a model session only has to invoke it (RMA-16). The same steps /review takes by hand (review.md
+// steps 1–3): review-info, the diff, the secret scan, the lens checks and the repo gates, run-copy.
+// Everything it writes goes under .review/tmp/, inside the checkout, where a read-only lens may look.
+// Usage: node review-prepare.mjs [--workflow-dir <dir>]   → prints {"wf", "hash", "base"} as JSON
+// Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const HARNESS = 'bladeforge-review-harness@0.3.2';
+const TAIL_LINES = 60;
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+const tail = (text) => String(text || '').split('\n').slice(-TAIL_LINES).join('\n');
+const run = (command) => {
+  const result = spawnSync('bash', ['-c', command], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return { exitCode: result.status ?? 1, output: tail(`${result.stdout || ''}${result.stderr || ''}`) };
+};
+
+/** The review-workflow plugin directory: an explicit flag, else the marketplace clone of the
+ * marketplace this project enables `review` from. */
+export function findWorkflowDir(explicit, root = process.cwd(), home = homedir()) {
+  if (explicit) return resolve(explicit);
+  const settingsPath = join(root, '.claude', 'settings.json');
+  const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {};
+  const key = Object.keys(settings.enabledPlugins || {}).find((name) => name.startsWith('review@'));
+  const market = key ? key.slice('review@'.length) : 'bladeforge';
+  return join(home, '.claude', 'plugins', 'marketplaces', market, 'plugins', 'review-workflow');
+}
+
+/** review-info's config, with the keys it does not know (verdict, per-lens blocking and checks)
+ * taken back from the project's file. */
+export function mergeConfig(info, raw) {
+  const rawAgents = new Map((raw.agents || []).map((agent) => [agent.name, agent]));
+  return {
+    ...info,
+    verdict: raw.verdict ?? info.verdict,
+    agents: (info.agents || []).map((agent) => {
+      const own = rawAgents.get(agent.name) || {};
+      return { ...agent, blocking: own.blocking ?? agent.blocking, checks: own.checks ?? agent.checks };
+    }),
+  };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const { values } = parseArgs({ options: { 'workflow-dir': { type: 'string' } }, strict: true });
+  const workflowDir = findWorkflowDir(values['workflow-dir']);
+  const agentsSource = join(workflowDir, '..', 'review', 'agents');
+  if (!existsSync(join(workflowDir, 'run-copy.mjs')) || !existsSync(agentsSource)) {
+    console.error(`review-prepare: review-workflow not found at ${workflowDir}`);
+    process.exit(2);
+  }
+  const tmp = resolve('.review', 'tmp');
+  mkdirSync(tmp, { recursive: true });
+
+  const info = JSON.parse(execFileSync('npx', ['-y', '-p', HARNESS, 'review-info'], { encoding: 'utf8' }));
+  const scan = spawnSync('npx', ['-y', '-p', HARNESS, 'review-gate', '--secrets-only', '--base', info.base], { encoding: 'utf8' });
+  if (scan.status !== 0) {
+    console.error(tail(`${scan.stdout}${scan.stderr}`));
+    process.exit(3);
+  }
+
+  const diffPath = join(tmp, 'diff.txt');
+  writeFileSync(diffPath, git('diff', `${info.base}..HEAD`));
+  const changedFiles = git('diff', '--numstat', `${info.base}..HEAD`)
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [added, removed, path] = line.split('\t');
+      return { path, added: Number(added) || 0, removed: Number(removed) || 0 };
+    });
+
+  const rawConfigPath = resolve('.claude', 'review.config.json');
+  const raw = JSON.parse(readFileSync(rawConfigPath, 'utf8'));
+  const config = mergeConfig(info.config, raw);
+  const machineFacts = {};
+  for (const agent of config.agents.filter((entry) => entry.enabled !== false && (entry.checks || []).length)) {
+    machineFacts[agent.name] = agent.checks.map((check) => ({ ...check, ...run(check.command) }));
+  }
+  const gateResults = (raw.gates || []).length ? raw.gates.map((gate) => ({ ...gate, ...run(gate.command) })) : null;
+  const added = git('diff', '--name-only', '--diff-filter=A', `${info.base}..HEAD`, '--', '.review/lens-stats/')
+    .split('\n')
+    .filter(Boolean).length;
+
+  const agentsDir = join(tmp, 'agents');
+  cpSync(agentsSource, agentsDir, { recursive: true });
+  const args = {
+    base: info.base,
+    hash: info.hash,
+    round: 1,
+    attempt: added + 1,
+    changedFiles,
+    diffPath,
+    config,
+    agentsDir,
+    machineFacts: Object.keys(machineFacts).length ? machineFacts : null,
+    gateResults,
+    priorPerAgent: null,
+  };
+  const argsPath = join(tmp, 'args.json');
+  writeFileSync(argsPath, JSON.stringify(args));
+  const wf = join(tmp, 'wf.js');
+  // run-copy finds skill texts by the layout around the original agents dir; the lenses read the copy.
+  execFileSync('node', [join(workflowDir, 'run-copy.mjs'), '--args', argsPath, '--agents-dir', agentsSource, '--config', rawConfigPath, '--out', wf], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base }));
+}

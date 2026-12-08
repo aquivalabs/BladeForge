@@ -79,6 +79,7 @@ flowchart LR
 - **Order.** The wrapper first creates the worktree with a one-shot `claude -w review-<branch>-<sha7> -p "exit"` (no tools), which leaves it at `.claude/worktrees/review-<branch>-<sha7>`. Everything after that runs with that directory as cwd: the shell steps below, then the review session started there with plain `claude -p` (no `-w`).
 - **The wrapper gathers the inputs; the model only judges.** The wrapper runs, in the worktree: `git fetch origin main`, `review-info --base origin/main`, the diff and numstat, the secret scan, the lens `checks` and repo `gates`, and `run-copy.mjs`, exactly as `review.md` steps 1–3 do today. The model session then gets one task: run the Workflow tool on the prepared script and print its return as JSON.
 - **The review session.** `claude -p` in that worktree (the wrapper is already detached, so no `--bg`), `--output-format json`, `--permission-mode default`, `--max-budget-usd` from config. Allowed: `Workflow`, and for the lens subagents `Read(./**)`, `Grep(./**)`, `Glob(./**)`, `Skill` and read-only `git`; never the bare `Read` (it reads anywhere) and no deny rule over `//**` (a deny outranks every allow and also blocks the worktree) (`Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git show:*)`). The diff file and the lens contracts are placed inside the worktree (`.review/tmp/`, gitignored), so no path a lens needs lies outside it. Anything else is denied, never prompted. The wrapper reads the Workflow return from the session's JSON output, then writes `lens-stats` and, on pass, the attestation itself (`review-attest`).
+- **Rebase after the job's commits.** The job's fixups and attestation land on the remote branch, so the developer's next push would be refused. `review-push.sh` sees a remote holding only the job's commits (`fixup(…)`, `chore: review …`), rebases the developer's branch onto them and asks for the push again; any other remote commit, or a conflict, is left to the developer (maintainer, 2026-12-08).
 - **Same base as CI.** The wrapper runs `git fetch origin main` and passes `--base origin/main` to `review-info` and `review-attest`, so the hash it attests is the one CI's `review-gate --base origin/main` recomputes.
 - **Limits.** One job at a time per machine across branches (a second waits); 60 minutes per job; `--max-budget-usd` per run. On any limit or failure, the job ends with a notification.
 
@@ -111,7 +112,7 @@ flowchart LR
 ### 6. The outcome journal (RMA-502)
 
 - The wrapper appends to `.review/outcomes/<branch>.jsonl`, one line per finding of every run (blocking or not): `{key, lens, severity, blocking, rule, file, run, outcome, at}`. It is committed with the attestation on pass and as `chore: review journal` on "needs maintainer", so failed jobs are kept too.
-- A finding's `key` is `lens + rule + file`: no line number and no model text, so it survives fixups.
+- A finding's `key` is `lens + file`: no line number and no model text, so it survives fixups and rewording. (Findings carry no rule id to key on.)
 - Outcomes: `fixed` (key gone after its fixup), `repeated` (key back after its fixup), `fixer-disputed`, `not-acted` (non-blocking, left as advice), `overridden` (open on a PR merged by admin bypass; added by the report from the merge record).
 - `scripts/review-outcomes.mjs` prints, per lens and severity, the share of each outcome. `overridden` is the maintainer's verdict of a false positive; `fixer-disputed` is shown apart and never counted as one by itself.
 - Why not extend `.review/lens-stats/`: it holds one line per lens per run; outcomes are per finding across runs.
@@ -141,7 +142,8 @@ A new task branches from `main`. It branches from a PR branch only when it needs
 | BladeForge `plugins/review/commands/review.md` | stays the manual path; its steps 1–3 and 5.5–7 are shared with the wrapper (one script both call) |
 | BladeForge `.claude/review.config.json`, `review.config.schema.json` | `trigger`, `blocking`, `fixer.protectedPaths`, budgets |
 | BladeForge `AGENTS.md`, `docs/mechanisms/` | describe the background review instead of the push gate |
-| BladeForge `plugins/review/commands/review-fix.md` | new: the fixer prompt |
+| BladeForge `plugins/review/bin/fixer-prompt.md` | new: the fixer prompt (a file the wrapper passes to `claude -p`, not a slash command) |
+| BladeForge `plugins/review/bin/review-push.sh`, `review-prepare.mjs`, `review-record.mjs` | new: the push trigger and rebase rule, the run inputs, the run record |
 | BladeForge `plugins/review-workflow/workflow.js` | severity decides; grounding demotion; per-lens `blocking`; attempt damping out of the verdict |
 | BladeForge `.github/workflows/review-gate.yml` | stays (RMA-501), required |
 | BladeForge `scripts/review-outcomes.mjs` | new: the journal report |
