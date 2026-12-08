@@ -49,6 +49,6 @@ while read -r local_ref local_sha remote_ref _; do
   # Whether the branch has an open PR (trigger "pr") is the job's first check: the push never waits on it.
   log="$(git rev-parse --git-common-dir)/review/${branch//\//-}.log"
   mkdir -p "$(dirname "$log")"
-  nohup "$BIN/review-bg.sh" "$REMOTE" "$branch" "$local_sha" >>"$log" 2>&1 </dev/null &
+  nohup "$BIN/review-bg.sh" "$REMOTE" "$branch" "$local_sha" "$ROOT" >>"$log" 2>&1 </dev/null &
   echo "review: background job for ${local_sha:0:7} started (with trigger \"pr\" it reviews only a branch with an open PR) — log: $log" >&2
 done

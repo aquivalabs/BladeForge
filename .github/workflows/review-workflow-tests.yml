@@ -33,6 +33,7 @@ jobs:
         run: |
           node plugins/review/bin/tests/review-bin.test.mjs
           node plugins/review/hooks/tests/session-check.test.mjs
+          node plugins/review/hooks/tests/session-results.test.mjs
       - name: Run the checkout guard's tests
         run: |
           node plugins/git/hooks/tests/checkout-guard.test.mjs
