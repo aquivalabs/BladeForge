@@ -151,7 +151,9 @@ PROTECTED=()
 while IFS= read -r path; do [ -n "$path" ] && PROTECTED+=("$path"); done < <(cfg fixer.protectedPaths "")
 LIMIT=$(( $(cfg budget.jobMinutes 60) * 60 ))
 
-LENS_TOOLS=(Workflow "Read(./**)" "Grep(./**)" "Glob(./**)" Skill "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)")
+# Read-only and inside the worktree: no Bash at all — `git diff --no-index` reads and `--output` writes
+# any path, and a lens reads diff text an author controls. The diff is in .review/tmp/diff.txt.
+LENS_TOOLS=(Workflow "Read(./**)" "Grep(./**)" "Glob(./**)" Skill)
 run=1
 while :; do
   [ $(( $(date +%s) - START )) -le "$LIMIT" ] || stop "review stopped: over the time limit"

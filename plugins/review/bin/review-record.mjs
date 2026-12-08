@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 /** A finding's journal key: the lens and the file, so it survives fixups that move lines and
  * reruns that reword the text. */
-export const findingKey = (lens, where) => `${lens}:${String(where || '').replace(/:\d.*$/, '')}`;
+export const findingKey = (lens, where) => `${lens}:${String(where || '').replace(/:.*$/, '')}`;
 
 /** The keys a previous run sent to the fixer, and what the fixer said about each. */
 const readJson = (path, fallback) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback);

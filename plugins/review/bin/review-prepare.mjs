@@ -47,7 +47,6 @@ export function mergeConfig(info, raw, hasContract = () => true) {
     return {
       ...agent,
       blocking: own.blocking ?? agent.blocking,
-      checks: own.checks ?? agent.checks,
       blockAt: own.blockAt ?? agent.blockAt,
       samples: own.samples ?? agent.samples,
       model: own.model ?? agent.model,
@@ -62,6 +61,18 @@ export function mergeConfig(info, raw, hasContract = () => true) {
     }
   }
   return { ...info, agents };
+}
+
+/** The commands a review runs unattended — lens `checks` and repo `gates` — come from the base's config,
+ * which review already accepted, never from the branch under review: a branch could otherwise make the
+ * job run anything on the machine that pushed it. A changed check takes effect from the next PR on. Only
+ * when the base has no config yet (first adoption) do the branch's own commands run. */
+export function trustedCommands(baseRaw, raw) {
+  const source = baseRaw || raw;
+  return {
+    checks: new Map((source.agents || []).map((agent) => [agent.name, agent.checks || []])),
+    gates: source.gates || [],
+  };
 }
 
 /** RMA-511: the correctness lens walks each changed method; it runs on opus. */
@@ -131,11 +142,19 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const rawConfigPath = resolve('.claude', 'review.config.json');
   const raw = JSON.parse(readFileSync(rawConfigPath, 'utf8'));
   const config = mergeConfig(info.config, raw, (name) => existsSync(join(agentsSource, `review-${name}.md`)));
-  const machineFacts = {};
-  for (const agent of config.agents.filter((entry) => entry.enabled !== false && (entry.checks || []).length)) {
-    machineFacts[agent.name] = agent.checks.map((check) => ({ ...check, ...run(check.command, scope) }));
+  let baseRaw = null;
+  try {
+    baseRaw = JSON.parse(git('show', `${info.base}:.claude/review.config.json`));
+  } catch {
+    // No config on the base yet: the first adoption runs the branch's own commands.
   }
-  const gateResults = (raw.gates || []).length ? raw.gates.map((gate) => ({ ...gate, ...run(gate.command, scope) })) : null;
+  const commands = trustedCommands(baseRaw, raw);
+  const machineFacts = {};
+  for (const agent of config.agents.filter((entry) => entry.enabled !== false)) {
+    const checks = commands.checks.get(agent.name) || [];
+    if (checks.length) machineFacts[agent.name] = checks.map((check) => ({ ...check, ...run(check.command, scope) }));
+  }
+  const gateResults = commands.gates.length ? commands.gates.map((gate) => ({ ...gate, ...run(gate.command, scope) })) : null;
 
   const agentsDir = join(tmp, 'agents');
   cpSync(agentsSource, agentsDir, { recursive: true });

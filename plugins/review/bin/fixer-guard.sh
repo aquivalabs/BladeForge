@@ -9,7 +9,7 @@ findings=$1
 limit=$2
 shift 2
 
-named=$(node -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(String(f.where).replace(/:\d.*$/, ""))' "$findings" | sort -u)
+named=$(node -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(String(f.where).replace(/:.*$/, ""))' "$findings" | sort -u)
 count=$(printf '%s\n' "$named" | grep -c . || true)
 changed=$(git status --porcelain --untracked-files=all | sed -E 's/^.. //; s/^.* -> //')
 
