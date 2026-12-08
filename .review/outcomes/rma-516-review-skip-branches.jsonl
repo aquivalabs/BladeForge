@@ -1,0 +1,2 @@
+{"key":"correctness:plugins/review/bin/review-push.sh","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/bin/review-push.sh:118-123","outcome":"raised","run":1,"at":"2026-12-08T18:18:55.573Z"}
+{"key":"correctness:plugins/review/bin/review-bg.sh","lens":"correctness","severity":"advisory","blocking":false,"where":"plugins/review/bin/review-bg.sh:24","outcome":"raised","run":1,"at":"2026-12-08T18:18:55.573Z"}
