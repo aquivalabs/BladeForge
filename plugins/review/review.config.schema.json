@@ -50,6 +50,11 @@
       "enum": ["pr", "local"],
       "description": "Where the background review's result goes (RMA-518). `pr` (default): the attestation, journal and fixups are pushed to the branch and findings are commented on the PR. `local`: nothing leaves the machine — no commit, push, PR comment, label or fixer round; the attestation lands uncommitted in the pushing checkout's .review/, and the result is shown in the next prompt of a Claude Code session in the repository."
     },
+    "lensDirs": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Directories of the project's own lens contracts (`review-<name>.md`), relative to the main checkout, e.g. `.git/local-review/lenses` (RMA-520). A contract with a built-in lens's name replaces it for this project; a new name adds a lens, which `agents` then lists like any other."
+    },
     "skipBranches": {
       "type": "array",
       "items": { "type": "string" },

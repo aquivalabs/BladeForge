@@ -2,10 +2,10 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { BUILT_IN_LENSES, findWorkflowDir, mergeConfig, trustedCommands } from '../review-prepare.mjs';
+import { BUILT_IN_LENSES, copyProjectLenses, findWorkflowDir, mergeConfig, trustedCommands } from '../review-prepare.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +74,21 @@ const guardSays = ({ cwd, findings }) => {
   check('guard: a fix to a named file passes', guardSays(repo), 'fixer-guard: ok');
   repo.sh('printf "{}\\n{}\\n" > .review/lens-stats/h.jsonl');
   check('guard: a journal the fixer changed is refused', guardSays(repo), 'fixer-guard: refused');
+}
+
+// A project's own lens dir (RMA-520): same name replaces the built-in, a new name adds one, a missing dir is skipped.
+{
+  const main = mkdtempSync(join(tmpdir(), 'lens-main-'));
+  const agents = mkdtempSync(join(tmpdir(), 'lens-agents-'));
+  writeFileSync(join(agents, 'review-correctness.md'), 'built-in');
+  mkdirSync(join(main, '.git', 'local-review', 'lenses'), { recursive: true });
+  writeFileSync(join(main, '.git', 'local-review', 'lenses', 'review-correctness.md'), 'project');
+  writeFileSync(join(main, '.git', 'local-review', 'lenses', 'review-billing.md'), 'project billing');
+  writeFileSync(join(main, '.git', 'local-review', 'lenses', 'notes.md'), 'not a lens');
+  const names = copyProjectLenses(['.git/local-review/lenses', 'no/such/dir'], main, agents);
+  check('lens dirs: the names copied, non-lens files ignored', names.sort(), ['billing', 'correctness']);
+  check('lens dirs: a project lens replaces the built-in of the same name', readFileSync(join(agents, 'review-correctness.md'), 'utf8'), 'project');
+  check('lens dirs: none configured copies nothing', copyProjectLenses(undefined, main, agents), []);
 }
 
 // Which pushed branches start a job (RMA-516): the default branch never; anything else unless the project
