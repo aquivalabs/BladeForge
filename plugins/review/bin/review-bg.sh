@@ -151,10 +151,12 @@ while :; do
 
   # A fix round.
   say "fix round $run"
+  # The guard's allow-list is a copy outside the worktree: the fixer may write anything inside it.
+  cp .review/tmp/findings.json "$SNAP/findings.json"
   claude -p "$(cat "$BIN/fixer-prompt.md")" \
     --permission-mode acceptEdits --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" "Edit(./**)" "Write(./**)" \
     --max-budget-usd "$BUDGET" --output-format json < /dev/null > .review/tmp/fixer.json 2> .review/tmp/fixer.err
-  if ! "$BIN/fixer-guard.sh" .review/tmp/findings.json "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
+  if ! "$BIN/fixer-guard.sh" "$SNAP/findings.json" "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
     git checkout -q -- . && git clean -qfd -e .review/tmp
     notify "needs maintainer: the fixer's edits were refused"
     exit 1

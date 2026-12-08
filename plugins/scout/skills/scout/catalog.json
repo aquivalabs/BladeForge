@@ -549,7 +549,11 @@
         ],
         "notes": "Runs git status/diff read-only first, then actually mutates repo state \u2014 git restore --staged ., git add <files>, and git commit \u2014 to create the split commits; may also edit docs/skill files as part of the pre-commit sync step."
       },
-      "hooks": []
+      "hooks": [
+        "SessionStart",
+        "SessionEnd",
+        "PreToolUse"
+      ]
     },
     {
       "name": "i18n:ui-strings",
@@ -778,7 +782,9 @@
         ],
         "notes": "The page itself only routes, but routing is its whole job and the destination mutates. Following it to completion runs commands/review.md, which writes the diff to a file and calls the network (npx bladeforge-review-harness) on EVERY invocation, and on an all-pass commits the attestation store with `git add -A .review/ && git commit`. Tagged for what it leads to when used fully, not for the page's own inertness \u2014 under-tagging a mutation reached through one hop of indirection is exactly the disclosure a reader acts on."
       },
-      "hooks": []
+      "hooks": [
+        "PreToolUse"
+      ]
     },
     {
       "name": "review:setup",
@@ -796,7 +802,9 @@
         ],
         "notes": "Walks the adopter through running bootstrap.sh/install.sh (fetched via `gh api` over the network), which write .husky/pre-push, .github/workflows/review-gate.yml, the config schema, and a seeded .claude/review.config.json into the target repo, and merge the marketplace + plugin entry into the repo's committed .claude/settings.json. No harness is vendored \u2014 the gate is the published bladeforge-review-harness npm package, run via `npx \u2026@latest`. The skill itself then hand-edits .claude/review.config.json \u2014 the per-agent skills/rules/pairedDocs/extensionSkill, plus the top-level gates array that wires the repo's own attestation-blocking oracle command \u2014 to tailor it to the project.\n"
       },
-      "hooks": []
+      "hooks": [
+        "PreToolUse"
+      ]
     },
     {
       "name": "salesforce:dx_mcp",
