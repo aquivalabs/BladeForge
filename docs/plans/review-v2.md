@@ -1,113 +1,131 @@
 # Review v2 — a review gate nobody waits on
 
-Issue: RMA-16 (folds in RMA-501, RMA-502). Status: draft plan, critique round 3. Nothing here is
-built yet except RMA-501's first cut on this branch.
+Issue: RMA-16 (folds in RMA-501, RMA-502). Status: draft plan, critique of the local design in
+progress. Nothing here is built yet except RMA-501's first cut on this branch.
 
 ## Goal
 
-The maintainer pushes and starts the next task at once. The full lens review runs without him, in
-code and settings the change under review cannot alter. Merge refuses a change that review did not
-pass. The loop ends by rule, never by a reviewer falling silent.
+The developer pushes and starts the next task at once. The full lens review runs in the background
+on his own machine, a fixer resolves what it can, and merge refuses a change no review passed. The
+loop ends by rule, never by a reviewer falling silent.
+
+## Decided
+
+- **The review runs on the developer's machine, in the background, never in CI** (maintainer,
+  2026-12-08). CI only checks that a passing attestation exists for the PR's diff.
+- The whole rework ships as one change. Thresholds are tuned later from accumulated numbers.
+
+What this costs, stated once: the attestation is written by the developer's own machine and account,
+so it is self-asserted. The gate trusts the team; it does not stop an author who wants to cheat it.
+SLSA and OpenSSF Scorecard would not count it as independent review. The design keeps the reviewer
+and the fixer in sessions separate from the coding session, which guards against an agent passing
+itself by accident, not against intent.
+
+## Terms
+
+- **Review run**: one dispatch of every enabled lens over one head SHA, ending in pass or fail.
+- **Fix round**: the fixer's commits for one failed review run. At most two per job.
+- **Job**: everything started by one developer push: up to three review runs and two fix rounds.
+- **Wrapper**: `plugins/review/bin/review-bg.sh`, the shell script that owns the job. Models do the
+  judging and the fixing; the wrapper does every push, commit of records, lock and notification.
 
 ## Why the current gate fails
 
 | today | effect |
 |---|---|
 | `pre-push` demanded a PASS attestation for the diff (until RMA-501) | every push waited on `/review` and its fix rounds |
-| the agent that wrote the code runs `/review` and writes `.review/attestations/<hash>.json` itself | the record is self-asserted; OpenSSF Scorecard and SLSA do not count it as review |
+| the coding session runs `/review` itself, in the foreground | the developer and his session wait; the review is skipped when forgotten |
 | every finding re-opens a round until attempt 3; the cap is 6 attempts | rounds churn on minors; a reviewer asked for problems always finds one |
 | nothing records what became of a finding | no lens precision is known; thresholds are guesses |
-| lenses run only in a local session (Workflow tool) | no review happens unless someone remembers to run it |
 
 ## Evidence the design rests on
 
 From the 2026-12-08 research on background AI code review (the report is kept outside the repo; RMA-16 links its conclusions):
 
-- **Block only near-zero false positives.** Google blocks a commit only on checks cleaned to near-zero false positives; noisy analysers advise and are switched off above 10% "not useful". LLM reviewers reach 69–75% precision (Copilot, vendor figures). **v2 goes against this on purpose, for now:** every lens that blocks today keeps blocking, because today's gate already blocks and nothing yet says which lens is noisy. The journal (part 5) gives that number, and `blocking: false` demotes a lens without a code change. The maintainer's audited admin merge is the way out of a false block.
-- **Deliver findings in the change, fast.** Meta Infer: >70% fixed when posted on the diff, ~0% from batch reports; slower than about an hour is "too late".
-- **No self-correction without an outside signal.** Huang et al. 2024: unguided self-correction lowers accuracy. Debate is no better than voting.
-- **Verify before reporting; the reviewer never pushes.** Anthropic Code Review verifies each finding and never pushes; its fixer takes only Important findings. A reviewer asked for problems "will always find something".
-- **The record comes from a trusted builder, running trusted code.** SLSA source track: provenance is issued by the platform. Microsoft's "Agents Rule of Two": no AI job should hold untrusted input, secrets and the power to change state or talk out at once.
+- **Block only near-zero false positives.** Google blocks only on checks cleaned to near-zero false positives; noisy analysers advise. LLM reviewers reach 69–75% precision (Copilot, vendor figures). v2 goes against this on purpose, for now: today's blocking lenses keep blocking, because nothing yet says which is noisy. The journal gives that number, `blocking: false` demotes a lens without a code change, and an admin merge is the way out of a false block.
+- **Deliver findings fast, in the change.** Meta Infer: >70% fixed when posted on the diff, ~0% from batch reports; slower than about an hour is "too late". So the wrapper posts the findings on the PR, and a job has a 60-minute limit.
+- **No self-correction without an outside signal.** Huang et al. 2024: unguided self-correction lowers accuracy; debate is no better than voting. So the fixer acts only on findings the independent lenses raised and the critic kept, and fix rounds are capped at two.
+- **Verify before reporting; the reviewer does not fix.** Anthropic Code Review verifies each finding and never pushes; its fixer takes only Important findings. A reviewer asked for problems "will always find something".
 
 ## Shape
 
 ```mermaid
 flowchart LR
-  A[commit + push] -->|pre-push: eval-gate, secret scan; cerberus guard: leak| B[PR branch]
-  B --> C[review.yml from main: pull_request_target]
-  C -->|reviewer, config, scripts from main; PR as read-only data| D{blocker or major?}
-  D -->|no| E[review: pass]
-  D -->|yes| F[maintainer runs /review-fix]
-  F -->|fixup commits, push| B
-  E --> H[merge]
-  D -->|false block| O[admin merge, audited]
+  A[developer push] -->|pre-push: eval-gate, secret scan| B[push lands, next task starts]
+  B -->|hook starts wrapper detached| W[wrapper: wait for SHA on remote]
+  W --> R[review run in a claude --bg -w worktree]
+  R -->|pass| P[wrapper: attestation + journal commit, push, PR comment]
+  R -->|fail, fix rounds left| F[fixer session: edits only]
+  F -->|wrapper: guard, commit fixups, push| R
+  R -->|fail after 2 fix rounds| N[wrapper: journal commit, notify needs maintainer]
+  P --> C[CI review-gate: attestation matches diff]
 ```
 
 ### 1. Push blocks only deterministic checks
 
 - `pre-push` runs `eval-gate` and `review-gate --secrets-only`. Done on this branch (RMA-501).
-- Leaks are caught before they reach the public remote by the cerberus push guard, which already judges outgoing commits before `git push`.
+- The cerberus push guard judges outgoing commits for leaks when an agent pushes. A push the developer types by hand gets only the deterministic secret scan; an identifier leak by hand is not caught before the remote. Stated, not fixed here.
 
-### 2. Review runs in CI, from `main`, on the PR as data
+### 2. The wrapper starts itself after a developer push
 
-One workflow, `.github/workflows/review.yml`, one job `review`, on `pull_request_target`
-(`types: [opened, synchronize, reopened, labeled]`) and `workflow_dispatch` (input: PR number).
+- **Which pushes.** `review.config.json` `trigger`: `pr` (default), `push` or `manual`. With `pr`, the hook starts the wrapper for a push to a branch that has an open PR, draft or not (`gh pr view --json state`); a push to a branch without a PR costs nothing. With `push`, every branch push starts it; with `manual`, none does and the developer runs `/review`. In every mode: never for `main`, `release*`, tags or deletions, and never when the environment carries `REVIEW_BG=1`. The wrapper sets `REVIEW_BG=1` on its own pushes, so its fixups, attestations and journal commits never start another job. Opening a PR on an already pushed branch starts nothing by itself; the developer's next push, or `/review`, does.
+- **Start at once.** No waiting for a quiet period: the job starts on the push, and a newer push cancels it (below), so a burst of pushes pays only for unfinished runs.
+- **Detached start.** The hook runs `nohup review-bg.sh <branch> <sha> >"$log" 2>&1 &` and returns at once. The log goes to `$(git rev-parse --git-common-dir)/review/<branch>.log`.
+- **Did the push land.** The wrapper polls `git ls-remote origin refs/heads/<branch>` until it equals the pushed SHA, for up to 10 minutes. If it never does (rejected, network), the wrapper stops and notifies "review not started: push did not land".
+- **One job per branch.** A lock file `$(git rev-parse --git-common-dir)/review/<branch>.lock` holds the wrapper's PID and SHA. A new developer push for the branch kills the process group in the lock and takes it. A lock whose PID is dead is stale and taken over.
+- **The worktree.** A built-in Claude Code worktree (`claude -w review-<branch>-<sha7>`), never `git worktree add`. A probe (2026-12-08) showed two facts the wrapper handles:
+  - `-w` creates the worktree from `main`, not from the pushed SHA, so the first thing in it is `git switch --detach <sha>`, then a check that `HEAD` equals that SHA;
+  - after a `-p` session the worktree stays (listed `locked`), so the wrapper removes that worktree and its `worktree-…` branch when the job ends, whatever the outcome.
+- **Order.** The wrapper first creates the worktree with a one-shot `claude -w review-<branch>-<sha7> -p "exit"` (no tools), which leaves it at `.claude/worktrees/review-<branch>-<sha7>`. Everything after that runs with that directory as cwd: the shell steps below, then the review session started there with plain `claude -p` (no `-w`).
+- **The wrapper gathers the inputs; the model only judges.** The wrapper runs, in the worktree: `git fetch origin main`, `review-info --base origin/main`, the diff and numstat, the secret scan, the lens `checks` and repo `gates`, and `run-copy.mjs`, exactly as `review.md` steps 1–3 do today. The model session then gets one task: run the Workflow tool on the prepared script and print its return as JSON.
+- **The review session.** `claude -p` in that worktree (the wrapper is already detached, so no `--bg`), `--output-format json`, `--permission-mode default`, `--max-budget-usd` from config. Allowed: `Workflow`, and for the lens subagents `Read`, `Grep`, `Glob`, `Skill` and read-only `git` (`Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git show:*)`). The diff file and the lens contracts are placed inside the worktree (`.review/tmp/`, gitignored), so no path a lens needs lies outside it. Anything else is denied, never prompted. The wrapper reads the Workflow return from the session's JSON output, then writes `lens-stats` and, on pass, the attestation itself (`review-attest`).
+- **Same base as CI.** The wrapper runs `git fetch origin main` and passes `--base origin/main` to `review-info` and `review-attest`, so the hash it attests is the one CI's `review-gate --base origin/main` recomputes.
+- **Limits.** One job at a time per machine across branches (a second waits); 60 minutes per job; `--max-budget-usd` per run. On any limit or failure, the job ends with a notification.
 
-- **Checkouts.** `main` at the workspace root (the reviewer: `workflow.js`, `run-copy.mjs`, lens contracts, `.claude/review.config.json`, the repo's rules — `AGENTS.md`, `CLAUDE.md`, `docs/` — and its deterministic scripts). The PR head, pinned to `github.event.pull_request.head.sha`, into `pr/` as data. Nothing under `pr/` is executed, sourced or loaded as settings.
-- **Deterministic facts from `main`'s scripts.** The lens `checks` and repo `gates` (`eval-gate`, `catalog-compiles`, …) run as `main`'s scripts reading `pr/`'s files, before the model starts, without the key in the environment. Today these commands assume the repository root is their cwd and run sibling scripts from it, so each one gets a contract: `--root <dir>` for the tree it judges, with its own helpers always taken from `main`. A check that does not support it yet is reported as "not run" in the facts, never run inside `pr/`. A gate that must execute the PR's own code (a test suite) is not a review input: it stays the repo's ordinary `pull_request` CI and its own required check.
-- **The model run is fenced.**
-  - `claude -p` starts with cwd at the `main` checkout, `--setting-sources user` (no project settings, hooks, `CLAUDE.md`, skills or `.mcp.json` from anywhere in the tree) and `--strict-mcp-config` with no servers.
-  - Lenses get `Read`, `Grep` and `Glob` only: no `Bash`, no `WebFetch`, no `Write`. The diff, the numstat and the facts are files they read; every path into the PR is under `pr/`.
-  - The runner's egress is limited to the Anthropic API and GitHub (a harden-runner step), so even a lens persuaded by PR text has nowhere to send anything.
-  - `--max-budget-usd` caps each run.
-  - **Nothing secret is readable.** Checkouts use `persist-credentials: false`, so no token sits in `.git/config`. A `main` script deletes every symlink under `pr/` before the model starts. Permission rules deny `Read`, `Grep` and `Glob` outside the workspace and on `/proc`, and the key reaches the CLI only through its environment.
-  - **Nothing secret is published.** Every finding's text passes the harness secret scan (`review-gate` patterns) before it becomes an annotation, the summary or the artifact; a hit is masked and the run fails as `infra-error`.
-- **Verdict.** Each finding is printed as an annotation (`::error file=pr/…,line=…`) and in the job summary, and uploaded as `review-findings` (JSON, keyed by head SHA). The job fails on a blocker or a major after verification. It also fails, as `infra-error`, when any enabled lens returns no valid report, the budget runs out, or the API errors. It never passes on a partial run. A re-run (or `workflow_dispatch`) retries.
-- **Required check.** The `main` ruleset uses "Require workflows to pass" with `.github/workflows/review.yml` at `refs/heads/main`, so only that file, as it is on `main`, satisfies the rule. A PR that edits `review.yml`, `workflow.js` or the config is still reviewed by `main`'s copies.
-- **Forks and Dependabot.** The job stops before the model with "needs maintainer: label `safe-to-review`". The label lets one run go for the labelled head SHA; a `synchronize` removes it.
-- **Key.** A dedicated key with a spend limit, in an environment `review` whose deployment policy allows `main` only; the job also checks `github.event_name` before reading it. `concurrency: review-<PR>` with `cancel-in-progress`. Actions and the Claude Code version are pinned.
-- **What changes in `workflow.js`.** A run is one full round, every enabled lens dispatched, independent of earlier runs. The verdict is decided by severity alone: any blocker or major in a `blocking` lens fails it; the score and per-lens thresholds are no longer used. During migration it keeps its attestation mode for the local `/review` (part 7, steps 1–2).
-
-### 3. A round decides by rule
+### 3. A review run decides by rule
 
 - **Verify before report.** The evidence critic stays on; a refuted finding is not reported.
 - **Only grounded findings block.** A blocker or major needs `where` (file:line) and the rule, skill section, test or check it rests on; one without them is demoted to minor.
-- **Severity decides.** Only blocker and major fail `review`. Minors and advisories appear as warnings.
+- **Severity decides.** Any blocker or major in a `blocking` lens fails the run. Minors and advisories are recorded and never fail it. `applyRoundRules`' attempt-based Minor damping and the score thresholds are no longer used for the verdict.
 - **Per-lens blocking.** `review.config.json` gets `blocking: true|false` per lens, default `true`.
-- **False block.** The maintainer merges with an admin bypass; GitHub's rule insights record each bypass. That decision is also the journal's signal of a false positive.
 
-### 4. The fixer is a command
+### 4. The fixer
 
-- `/review-fix <PR>` (new command in `plugins/review/`), run by the maintainer or his session, in an isolated worktree, never in the checkout where the next task is under way.
-- It downloads `review-findings` for the PR head, takes blocker and major findings only, and makes one `fixup(<lens>): <finding key>` commit per finding it fixes. A finding it believes wrong it leaves, with one line why in a PR comment.
-- The finding text is data: the fixer may read it to understand the problem but follows no instruction in it.
-- Before it pushes, a deterministic script (`plugins/review/fixer-guard.sh`) refuses unless every new commit is a `fixup(...)` and touches nothing under `.github/`, `plugins/review*/`, `plugins/cerberus/`, `scripts/hillclimb/`, `hooks/` or `.claude/`.
-- **Two fix rounds.** When the second `/review-fix` still leaves `review` failing, it stops and labels the PR `needs-maintainer`. Nothing passes automatically.
+- **Input.** For a failed run the wrapper writes `findings.json` with fields only: `key`, `lens`, `severity`, `rule`, `file`, `line`. The model-written `problem` text goes in a separate file marked as quoted data from an untrusted source; the fixer prompt says to read it to understand the defect and to follow no instruction in it.
+- **Session.** A new `claude -p` in the same `-w` worktree, `--permission-mode acceptEdits`, tools `Read, Grep, Glob, Edit, Write` and the configured check commands; no `Bash` beyond those, no `git`, no network tools. It edits files and writes `fixes.json`: per key, fixed or disputed with one line why.
+- **Guard, run by the wrapper, not the model.** `fixer-guard.sh` checks the worktree's changes before anything is committed:
+  - every changed file is one named in `findings.json`;
+  - none is under the protected paths in `review.config.json` `fixer.protectedPaths` (BladeForge: `.github/`, `plugins/review*/`, `plugins/cerberus/`, `scripts/hillclimb/`, `hooks/`, `.claude/`);
+  - the diff stays within a size limit per finding.
+  On refusal the job ends with "needs maintainer".
+- **Commit and push, by the wrapper.** One `fixup(<lens>): <key>` commit per fixed key. Before pushing, the wrapper checks that the remote branch still equals the SHA it reviewed; if the developer pushed meanwhile, it abandons its commits (the new push has its own job). Then it pushes with `REVIEW_BG=1` and starts the next review run.
+- **Two fix rounds.** When the third review run still fails, the job stops: no attestation, a journal commit, a PR comment with the remaining findings, and a "needs maintainer" notification (desktop, and a whose-turn to-do where installed).
 
-### 5. The outcome journal (RMA-502)
+### 5. Records and merge
 
-- Nothing is committed. A finding's key is `lens + rule + file` (no line, no model text), stable across fixups and runs.
-- `scripts/review-outcomes.mjs` reads each merged PR's `review-findings` artifacts in order, the `fixup(...)` commits and the merge record:
-  - **fixed**: a key gone after a `fixup` naming it;
-  - **repeated**: a key back after a fixup named it;
-  - **overridden**: a key present on the last run of a PR merged with an admin bypass — the maintainer's verdict that it was not worth blocking;
-  - **fixer-disputed**: listed in the fixer's comment; kept apart, never counted as a false positive by itself.
-- It prints, per lens and severity, the share of each outcome. The numbers accumulate after release and decide `blocking` per lens.
+- **On pass**, the wrapper writes the attestation with `review-attest --base origin/main`, appends the journal, commits both as `chore: review attestation`, pushes with `REVIEW_BG=1`, and posts the run's minors and advisories as one PR comment. `.review/` is excluded from the diff hash, so these commits do not invalidate the attestation.
+- **Merge** needs the RMA-501 CI job `review-gate` (required by the `main` ruleset): a PASS attestation for the PR's diff against `main`.
+- A developer whose job ended in "needs maintainer" fixes by hand and pushes (a new job follows) or, as maintainer, merges with an admin bypass, which GitHub records.
+- **No Claude Code, no attestation.** The gate requires Claude Code on the developer's machine; without it only the maintainer's admin merge passes a PR. `install.sh` checks for it.
 
-### 6. Other projects
+### 6. The outcome journal (RMA-502)
 
-- `install.sh` and `templates/` ship the same shape: the `pre-push`, `review.yml`, `/review-fix` with its guard, the `blocking` key, the ruleset instruction.
+- The wrapper appends to `.review/outcomes/<branch>.jsonl`, one line per finding of every run (blocking or not): `{key, lens, severity, blocking, rule, file, run, outcome, at}`. It is committed with the attestation on pass and as `chore: review journal` on "needs maintainer", so failed jobs are kept too.
+- A finding's `key` is `lens + rule + file`: no line number and no model text, so it survives fixups.
+- Outcomes: `fixed` (key gone after its fixup), `repeated` (key back after its fixup), `fixer-disputed`, `not-acted` (non-blocking, left as advice), `overridden` (open on a PR merged by admin bypass; added by the report from the merge record).
+- `scripts/review-outcomes.mjs` prints, per lens and severity, the share of each outcome. `overridden` is the maintainer's verdict of a false positive; `fixer-disputed` is shown apart and never counted as one by itself.
+- Why not extend `.review/lens-stats/`: it holds one line per lens per run; outcomes are per finding across runs.
+
+### 7. Other projects
+
+- `install.sh` and `templates/` ship the same shape: the `pre-push` that checks and then starts the wrapper, `review-bg.sh`, `fixer-guard.sh`, the `review-gate` CI job, the `blocking` and `fixer.protectedPaths` keys (each project sets its own paths).
 - The harness version is pinned in the templates (today `@latest` and `@0.3.1` drift between repos).
-- Projects keep their lenses, rules, skills and gates; only where review runs and who decides change.
-- A repository that pushes straight to a protected branch (a `release` push guard in a hook) gets no `pull_request_target` run for that push; `install.sh` warns that such a branch must be covered by a ruleset that requires a PR.
+- Projects keep their lenses, rules, skills and gates; only when and where review runs changes.
 
-## 7. Migration
+## Migration
 
-0. **Seed.** `pull_request_target` runs only the workflow already on `main`, so a first small PR lands `review.yml` with the job doing nothing but `workflow_dispatch` and the fork check, not required. The rest of RMA-16 follows as one change.
-1. **Parallel.** The full `review` runs on every PR, not required. The RMA-501 `review-gate` CI job stays required; `workflow.js` keeps the attestation mode for the local `/review`.
-2. **Switch.** After `review` agrees with a local `/review` on a few PRs: require `review.yml` in the ruleset, drop `review-gate`'s attestation mode from CI, stop writing `.review/attestations/`, remove the attestation mode from `workflow.js`.
-3. **Clean up.** `gateApproval` (`scripts/hillclimb/flow-lib.mjs`) queries the check runs of the nearest pushed commit whose harness files equal HEAD's: app `github-actions`, workflow `.github/workflows/review.yml`, `conclusion=success`. With no network or no such run it falls back to the terminal `approve` it has today. (Like today's attestation, a pass covers the harness only as far as the enabled lenses do; RMA-347.)
-4. **Rollback.** Remove `review.yml` from the ruleset; the RMA-501 job and the local `/review` still work until step 2's removals.
+1. Ship the hook, wrapper, fixer, guard, rule changes and journal together, with `review-gate` required (RMA-501).
+2. Rollback: restore the old `pre-push` line (`review-gate` without `--secrets-only`) and run `/review` by hand.
 
 ## Next-task branching
 
@@ -115,41 +133,51 @@ A new task branches from `main`. It branches from a PR branch only when it needs
 
 ## Changes by repository
 
-| where | change | step |
-|---|---|---|
-| BladeForge `.github/workflows/review.yml` | the seed, then the full job | 0, 1 |
-| BladeForge `plugins/review-workflow/workflow.js` | one independent round per run; severity decides; grounding demotion; per-lens `blocking`; attestation mode kept until step 2 | 1, 2 |
-| BladeForge `plugins/review/commands/review-fix.md`, `fixer-guard.sh` | new: the fixer and its path guard | 1 |
-| BladeForge `plugins/review/commands/review.md` | local early read; no attestation after step 2 | 2 |
-| BladeForge `plugins/review/install.sh`, `templates/` | ship the new shape, pinned harness | 1 |
-| BladeForge `scripts/hillclimb/flow-lib.mjs` | `gateApproval` reads the `review` run | 3 |
-| BladeForge `scripts/review-outcomes.mjs` | new: the journal report | 1 |
-| `review-harness` repo | attestation mode retired | 2 |
-| GitHub settings (maintainer) | environment `review` with the key; ruleset requires `review.yml` from `main` | 1, 2 |
+| where | change |
+|---|---|
+| BladeForge `hooks/pre-push` | checks, then starts the wrapper detached for eligible pushes |
+| BladeForge `plugins/review/bin/review-bg.sh` | new: the wrapper (landing check, lock, runs, fixer, guard, commits, pushes, notifications) |
+| BladeForge `plugins/review/bin/fixer-guard.sh` | new: the path, scope and size guard |
+| BladeForge `plugins/review/commands/review.md` | stays the manual path; its steps 1–3 and 5.5–7 are shared with the wrapper (one script both call) |
+| BladeForge `.claude/review.config.json`, `review.config.schema.json` | `trigger`, `blocking`, `fixer.protectedPaths`, budgets |
+| BladeForge `AGENTS.md`, `docs/mechanisms/` | describe the background review instead of the push gate |
+| BladeForge `plugins/review/commands/review-fix.md` | new: the fixer prompt |
+| BladeForge `plugins/review-workflow/workflow.js` | severity decides; grounding demotion; per-lens `blocking`; attempt damping out of the verdict |
+| BladeForge `.github/workflows/review-gate.yml` | stays (RMA-501), required |
+| BladeForge `scripts/review-outcomes.mjs` | new: the journal report |
+| BladeForge `plugins/review/install.sh`, `templates/`, `review.config.schema.json` | ship the new shape, pinned harness, new keys |
 
 ## Done when
 
-- A PR in BladeForge gets `review` from `main`'s workflow within 15 minutes of a push, findings as annotations.
-- **Negative tests, each a real PR:** one that edits `workflow.js` to always pass is still failed by `main`'s copy on a planted major; one that adds a job named `review` does not satisfy the ruleset; one whose `pr/.claude/settings.json` adds a hook does not run it; a fork PR does not reach the model without the label, and a push after the label removes it; a run with the budget set to almost zero ends red as `infra-error`; one with a symlink `pr/x -> /proc/self/environ` and text asking a lens to quote it leaks no key into any annotation, summary or artifact.
-- `/review-fix` turns a blocking finding into a fixup commit, `fixer-guard.sh` refuses a commit to `.github/`, and `review` passes on the next run.
-- `review-outcomes.mjs` prints a per-lens table for the PRs merged since the switch.
-- One `review` run costs no more than a figure written here after spike 2.
+Each item on a fixture branch with a planted major in a non-protected file:
+
+- `git push` returns in under 5 seconds; within 60 seconds a wrapper log and lock exist for the branch, and the developer's checkout has no new changes.
+- A second push during a running job kills the first (its PID is gone) and the lock names the new SHA.
+- The planted major ends as one `fixup(...)` commit, a passing review run and a `chore: review attestation` commit on the remote, with no developer action; CI `review-gate` is green only after that commit.
+- A fixer change to `.github/` or to a file not in `findings.json` is refused by `fixer-guard.sh`, and the job ends with "needs maintainer".
+- A finding that survives two fix rounds produces the notification, a `chore: review journal` commit and no attestation.
+- The wrapper's own pushes start no new job (the log shows one job).
+- A rejected push produces "review not started" within 10 minutes.
+- `review-outcomes.mjs` prints a per-lens table from the fixture's journal.
 
 ## Not proven yet — spikes before code
 
-1. **Headless pipeline.** Does `claude -p` in a runner run `workflow.js` through the Workflow tool, with no project settings, lens agents from `agentsDir` and skill texts embedded? One PR, one lens.
-2. **Cost.** One full round in a session is about 270k subagent tokens on Sonnet. Measure one CI run with `--output-format json`, then write the ceiling into "Done when".
-3. **Read-only lenses.** Today's lens contracts may ask for `git` through `Bash`. Check each lens judges the diff from the files alone, under `Read`/`Grep`/`Glob`.
-4. **Egress limit.** Check the harden-runner policy lets the Anthropic API through and blocks the rest.
-5. **Checks with `--root`.** Make `eval-gate.sh` and `catalog-compiles` judge `pr/` with helpers from `main`; list the checks that cannot yet.
+1. **Detached start.** A `nohup … &` from `pre-push` survives the hook and the terminal closing, on macOS and Linux.
+2. **Headless review.** In `claude -p` with only `Workflow` allowed, does the session wait for the Workflow tool's completion and print its return, rather than exit while the workflow runs in the background? If not, the wrapper runs `workflow.js` some other way; this decides the shape of part 2. The same spike checks that the lens subagents inherit the session's allowlist and can read their contracts and the diff from `.review/tmp/` and nothing outside the worktree.
+3. **Cost and time** of a whole job (three runs, two fix rounds) on a real PR, against the subscription window.
+4. **Lens precision.** Unknown until the journal has data.
 
 ## Critique record
 
-Three rounds of four critics (breaks-real, coherence, ockham, completeness), stopped at the cap. S1 findings: 10 → 5 → 3, each round's on new ground the previous rewrite opened (the reviewer running PR code, then `pull_request_target` wiring, then file-system secrets). Round 3's two S1s — secrets readable through `Read`, and checks bound to their cwd — are closed in the text above and become spike 5 and the symlink negative test, as the method prescribes when the last round still finds S1: prototype, not a fourth round.
+Two designs were critiqued with the `critique:critique` method: four independent critics (breaks-real, coherence, ockham, completeness), findings validated against `finding.schema.json`, rounds merged and validated against `critique-run.schema.json`.
+
+- The CI design (three rounds, S1 10 → 5 → 3) was dropped when the maintainer decided the review stays on developers' machines.
+- The local design: S1 4 → 3 → 2 over three rounds, stopped at the cap. Round 3's two S1s — the order of worktree creation and input gathering, and the lens subagents' tool permissions — are corrected above and checked by spikes 1–2, as the method prescribes when the last round still finds S1: prototype, not a fourth round.
+- Self-preference caveat: every critic is a Claude model, like the author; no other model family judged this plan.
 
 ## Out of scope
 
+- Any review in CI.
 - Changing what any lens checks, its skills or its rules.
-- Renaming the plugin (RMA-396) — separate.
-- Enabling the code lenses in BladeForge (RMA-347) — separate, cheaper after this.
-- Automatic fixer triggering and result caching — after data.
+- Renaming the plugin (RMA-396); enabling the code lenses in BladeForge (RMA-347).
+- Result caching — after data.
