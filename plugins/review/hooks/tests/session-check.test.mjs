@@ -52,7 +52,10 @@ const say = (root, gh = 'in') => {
 const OLD = 'npx -y -p bladeforge-review-harness@latest review-gate\n';
 const NEW = 'npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only\nbash "$HOME/x/review-push.sh" "$1"\n';
 
-check('an old blocking hook gets the install line', say(project({ hook: OLD })), ['review: the pre-push hook still blocks every push until a manual /review']);
+{
+  const [line] = say(project({ hook: OLD }));
+  check('an old blocking husky hook gets a replace line naming it', line.startsWith('review: the pre-push hook /') && line.endsWith('.husky/pre-push still blocks every push until a manual /review'), true);
+}
 check('an upgraded hook is silent', say(project({ hook: NEW })), []);
 check('no hook at all is silent', say(project({})), []);
 check('a project without review config is silent, old hook or not', say(project({ config: false, hook: OLD })), []);
