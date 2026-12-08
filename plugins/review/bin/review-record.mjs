@@ -67,9 +67,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const all = perAgent.flatMap((entry) =>
     (entry.findings || [])
       .filter((finding) => !finding.refuted)
-      .map((finding) => ({ ...finding, lens: entry.name, blocking: entry.blocking !== false }))
+      .map((finding) => ({ ...finding, lens: entry.name, blocking: entry.blocking !== false, blockAt: entry.blockAt || 'major' }))
   );
-  const blocking = all.filter((finding) => finding.blocking && (finding.severity === 'blocker' || finding.severity === 'major'));
+  const BLOCKS_AT = { blocker: ['blocker'], major: ['blocker', 'major'], minor: ['blocker', 'major', 'minor'] };
+  const blocking = all.filter((finding) => finding.blocking && (BLOCKS_AT[finding.blockAt] || BLOCKS_AT.major).includes(finding.severity));
   const currentKeys = new Set(blocking.map((finding) => findingKey(finding.lens, finding.where)));
 
   mkdirSync(join('.review', 'outcomes'), { recursive: true });
@@ -82,7 +83,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       key: findingKey(finding.lens, finding.where),
       lens: finding.lens,
       severity: finding.severity,
-      blocking: finding.blocking,
+      blocking: blocking.includes(finding),
       where: finding.where,
       outcome: 'raised',
       run,

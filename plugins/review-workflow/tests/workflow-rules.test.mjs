@@ -1040,6 +1040,16 @@ console.log("\nseverity verdict");
   const advisory = await run([major], { blocking: false });
   checkEqual("severity: a non-blocking lens passes on a major", advisory.result?.perAgent?.[0]?.verdict, "PASS");
 
+  const strictMinor = await run([finding({ where: "src/a.ts:2" })], { blockAt: "minor" });
+  checkEqual("severity: blockAt minor fails on a grounded minor", strictMinor.result?.perAgent?.[0]?.verdict, "FAIL");
+  checkEqual("severity: and reports its blockAt", strictMinor.result?.perAgent?.[0]?.blockAt, "minor");
+
+  const strictUngrounded = await run([finding({ where: "src/a.ts" })], { blockAt: "minor" });
+  checkEqual("severity: blockAt minor demotes an ungrounded minor to advisory", [strictUngrounded.result?.perAgent?.[0]?.verdict, strictUngrounded.result?.perAgent?.[0]?.demotions?.[0]?.to], ["PASS", "advisory"]);
+
+  const defaultMinor = await run([finding({ where: "src/a.ts:2" })]);
+  checkEqual("severity: by default a minor does not block", defaultMinor.result?.perAgent?.[0]?.verdict, "PASS");
+
   const legacy = await runWorkflow({
     args: baseArgs({ round: 1, config: { agents: [lensEntry("solo", { threshold: 100 })] } }),
     agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [finding({ where: "src/a.ts:1" })] }) }

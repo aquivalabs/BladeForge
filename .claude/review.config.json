@@ -103,7 +103,8 @@
       "threshold": 9,
       "skills": [
         "cerberus:leak-check"
-      ]
+      ],
+      "blockAt": "minor"
     },
     {
       "name": "security-scan",
@@ -113,7 +114,8 @@
         "cerberus:security-scan"
       ],
       "rules": [],
-      "pairedDocs": []
+      "pairedDocs": [],
+      "blockAt": "minor"
     }
   ],
   "verdict": "severity",

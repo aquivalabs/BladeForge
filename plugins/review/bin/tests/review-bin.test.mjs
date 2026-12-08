@@ -30,7 +30,7 @@ check(
   { agents: [{ name: 'docs', threshold: 8, blocking: false, checks: [{ name: 'c' }] }], verdict: 'severity' }
 );
 
-const raised = (key, severity, blocking = true) => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });
+const raised = (key, severity, blocking = severity !== 'minor') => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });
 check(
   'final: fixed after raised',
   finalOutcomes([raised('k', 'major'), { key: 'k', outcome: 'fixed' }]).map((entry) => entry.outcome),
@@ -38,6 +38,7 @@ check(
 );
 check('final: a blocking major never fixed is open', finalOutcomes([raised('k', 'major')]).map((entry) => entry.outcome), ['open']);
 check('final: a minor is advice', finalOutcomes([raised('k', 'minor')]).map((entry) => entry.outcome), ['advice']);
+check('final: a minor that blocked (blockAt minor) is open', finalOutcomes([raised('k', 'minor', true)]).map((entry) => entry.outcome), ['open']);
 check(
   'final: a fixed key raised again stays repeated only when the record says so',
   finalOutcomes([raised('k', 'major'), { key: 'k', outcome: 'repeated' }, raised('k', 'major')]).map((entry) => entry.outcome),

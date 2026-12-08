@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The outcome journal report (RMA-16, RMA-502): per lens and severity, what became of the findings the
 // background review raised, read from .review/outcomes/*.jsonl. A key's outcome is its last event:
-// fixed, repeated or fixer-disputed after a fix round; a blocking key never sent to the fixer is open;
-// a non-blocking one is advice. The numbers decide which lens keeps `blocking: true`.
+// fixed, repeated or fixer-disputed after a fix round; a key that blocked its run (the record's
+// `blocking`, which already applies the lens's blockAt) and was never resolved is open; the rest is advice. The numbers decide which lens keeps `blocking: true`.
 // Usage: node scripts/review-outcomes.mjs [dir]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ export function finalOutcomes(lines) {
       known.severity = line.severity;
       known.blocking = line.blocking;
       if (!known.outcome || known.outcome === 'open' || known.outcome === 'advice') {
-        known.outcome = line.blocking && (line.severity === 'blocker' || line.severity === 'major') ? 'open' : 'advice';
+        known.outcome = line.blocking ? 'open' : 'advice';
       }
     } else {
       known.outcome = line.outcome;

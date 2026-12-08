@@ -86,6 +86,9 @@ const CONVERGENCE_CAP = 6;
 // RMA-16: with `config.verdict: "severity"` only a grounded blocker or major in a blocking lens fails it.
 const SEVERITY_VERDICT = config?.verdict === "severity";
 const GROUNDED_WHERE = /:\d+/;
+// The lowest severity that fails a lens in severity mode: "major" by default, "minor" for a lens set stricter.
+const BLOCKS_AT = { blocker: ["blocker"], major: ["blocker", "major"], minor: ["blocker", "major", "minor"] };
+const blockingSeverities = (lensEntry) => BLOCKS_AT[lensEntry?.blockAt] || BLOCKS_AT.major;
 
 // ── The forced response schema ──────────────────────────────────────
 // One object, passed to every dispatched lens unchanged. `evidence` is
@@ -719,11 +722,12 @@ function scoreLens(entry) {
       demotions.push({ where: decorated.where, from: "major", to: "minor" });
       decorated.severity = "minor";
     }
-    const blocks = decorated.severity === "blocker" || decorated.severity === "major";
+    const blocks = blockingSeverities(entry.entry).includes(decorated.severity);
     const grounded = GROUNDED_WHERE.test(String(decorated.where || "")) && String(decorated.evidence || "").trim() !== "";
     if (SEVERITY_VERDICT && blocks && !grounded) {
-      demotions.push({ where: decorated.where, from: decorated.severity, to: "minor", reason: "ungrounded" });
-      decorated.severity = "minor";
+      const to = decorated.severity === "minor" ? "advisory" : "minor";
+      demotions.push({ where: decorated.where, from: decorated.severity, to, reason: "ungrounded" });
+      decorated.severity = to;
     }
     return decorated;
   });
@@ -751,12 +755,13 @@ function scoreLens(entry) {
   const skillsMissing = ids.filter((id) => !skillsLoaded.includes(id));
   const blocking = entry.entry?.blocking !== false;
   const verdict = SEVERITY_VERDICT
-    ? skillsMissing.length === 0 && !(blocking && (counts.blocker > 0 || counts.major > 0)) ? "PASS" : "FAIL"
+    ? skillsMissing.length === 0 && !(blocking && blockingSeverities(entry.entry).some((severity) => counts[severity] > 0)) ? "PASS" : "FAIL"
     : score >= threshold && skillsMissing.length === 0 ? "PASS" : "FAIL";
   return {
     name: entry.name,
     dispatched: true,
     blocking,
+    blockAt: entry.entry?.blockAt || "major",
     skillsLoaded,
     skillsMissing,
     retried: entry.retried,
@@ -813,7 +818,7 @@ function applyRoundRules(scored) {
   }
   const deferredMinors = cumulativeAttempt >= 3 ? minors : [];
   const reopensRound = SEVERITY_VERDICT
-    ? scored.blocking !== false && (scored.counts.blocker > 0 || majors.length > 0)
+    ? scored.blocking !== false && BLOCKS_AT[scored.blockAt || "major"].some((severity) => scored.counts[severity] > 0)
     : cumulativeAttempt < 3
       ? scored.counts.blocker > 0 || scored.counts.major > 0 || scored.counts.minor > 0
       : scored.counts.blocker > 0 || majors.length > 0;
@@ -1195,6 +1200,7 @@ const perAgent = roundAdjustedAgents.map((entry) => ({
   retried: entry.retried,
   threshold: entry.threshold,
   blocking: entry.blocking !== false,
+  blockAt: entry.blockAt || "major",
   score: entry.score,
   verdict: entry.verdict,
   counts: entry.counts,

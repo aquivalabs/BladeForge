@@ -175,6 +175,14 @@
         "blocking": {
           "type": "boolean",
           "description": "With `verdict: severity`: false makes the lens advisory — its findings are reported and journaled but never fail the review."
+        },
+        "blockAt": {
+          "enum": [
+            "blocker",
+            "major",
+            "minor"
+          ],
+          "description": "With `verdict: severity`: the lowest severity that fails this lens (default `major`). Set `minor` for a lens whose every finding must be fixed, such as leak and security-scan."
         }
       }
     },

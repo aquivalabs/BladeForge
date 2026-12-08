@@ -22,7 +22,7 @@ it. Merge needs the attestation it writes. Plan and decisions: [docs/plans/revie
 
 ## Rules
 
-- **Verdict** (`verdict: "severity"` in `.claude/review.config.json`): a lens fails only on a blocker or major that has a `file:line` and evidence; one without them is demoted to minor. `blocking: false` makes a lens advisory. Minors never fail a run.
+- **Verdict** (`verdict: "severity"` in `.claude/review.config.json`): a lens fails only on a blocker or major that has a `file:line` and evidence; one without them is demoted to minor. `blocking: false` makes a lens advisory. `blockAt` sets the lowest severity that fails a lens (default `major`); `leak` and `security-scan` use `minor`, so every finding of theirs blocks and goes to the fixer, as their score thresholds of 9 did before. Minors never fail a run.
 - **Trigger** (`trigger`): `pr` starts a job for a push to a branch with an open PR, `push` for every branch push, `manual` never. Never for `main`, `release*`, tags, deletions, or a push carrying `REVIEW_BG=1` (the job's own).
 - **Pushes by the job** happen only when the remote branch is still an ancestor of the job's head; if the developer pushed meanwhile, the job stops and the newer job takes over.
 - **End states**: a pass commits `chore: review attestation` and posts minors and advisories as one PR comment; two failed fix rounds commit `chore: review journal`, label the PR `needs-maintainer`, comment the remaining findings, and notify; any other stop (push never landed, secret found, no result, time or budget limit, guard refusal) notifies and writes no attestation.

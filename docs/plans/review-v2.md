@@ -88,7 +88,7 @@ flowchart LR
 - **Verify before report.** The evidence critic stays on; a refuted finding is not reported.
 - **Only grounded findings block.** A blocker or major needs `where` (file:line) and the rule, skill section, test or check it rests on; one without them is demoted to minor.
 - **Severity decides.** Any blocker or major in a `blocking` lens fails the run. Minors and advisories are recorded and never fail it. `applyRoundRules`' attempt-based Minor damping and the score thresholds are no longer used for the verdict.
-- **Per-lens blocking.** `review.config.json` gets `blocking: true|false` per lens, default `true`.
+- **Per-lens blocking.** `review.config.json` gets `blocking: true|false` per lens, default `true`, and `blockAt: blocker|major|minor`, default `major`. `leak` and `security-scan` use `blockAt: minor`: the first dogfood run passed with a real, if low-risk, security-scan minor (an unescaped ref name in an AppleScript string), and under the old thresholds of 9 those lenses failed on their second minor already (maintainer's side note, 2026-12-08).
 
 ### 4. The fixer
 
