@@ -3,5 +3,5 @@ set -e
 # Review (RMA-16): the secret scan blocks the push; the full review runs in the background after it.
 # Merge needs the background review's attestation, checked by the review-gate workflow on the PR.
 REFS="$(cat)"
-npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only
+node "$HOME/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/harness.mjs" gate --secrets-only
 printf '%s\n' "$REFS" | bash "$HOME/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh" "$1"

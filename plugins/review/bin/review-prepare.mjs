@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Gathers the inputs of one review run in the current checkout and writes the run copy of workflow.js,
 // so a model session only has to invoke it (RMA-16). The same steps /review takes by hand (review.md
-// steps 1–3): review-info, the diff, the secret scan, the lens checks and the repo gates, run-copy.
+// steps 1–3): the base and hash, the diff, the secret scan, the lens checks and the repo gates, run-copy.
 // Checks and gates get REVIEW_CHANGED_FILES (a file listing the changed paths) and REVIEW_BASE, so they
 // can run only the tests the change touches; the full suite stays the repository's CI check.
 // Everything it writes goes under .review/tmp/, inside the checkout, where a read-only lens may look.
@@ -14,8 +14,8 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { computeReviewHash, getCumulativeDiff, loadConfig, resolveBase, scanForSecrets } from './harness.mjs';
 
-const HARNESS = 'bladeforge-review-harness@0.3.2';
 const TAIL_LINES = 60;
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
@@ -36,31 +36,6 @@ export function findWorkflowDir(root = process.cwd(), home = homedir()) {
   // point the reviewer outside the marketplaces folder, at a copy the branch controls.
   const market = /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(named) && !named.includes('..') ? named : 'bladeforge';
   return join(home, '.claude', 'plugins', 'marketplaces', market, 'plugins', 'review-workflow');
-}
-
-/** review-info's config, with every per-lens key the workflow judges by taken back from the project's
- * file: a harness that dropped an unknown key would otherwise quietly put a safety lens back on major. */
-export function mergeConfig(info, raw, hasContract = () => true) {
-  const rawAgents = new Map((raw.agents || []).map((agent) => [agent.name, agent]));
-  const agents = (info.agents || []).map((agent) => {
-    const own = rawAgents.get(agent.name) || {};
-    return {
-      ...agent,
-      blocking: own.blocking ?? agent.blocking,
-      blockAt: own.blockAt ?? agent.blockAt,
-      samples: own.samples ?? agent.samples,
-      model: own.model ?? agent.model,
-    };
-  });
-  // Lenses on by default that the pinned harness does not know yet: every project gets them on its next
-  // review, with no config edit, and turns one off with { "name": ..., "enabled": false }. Only once the
-  // reviewer's clone holds the lens's contract: a stale clone would dispatch a lens with no instructions.
-  for (const lens of BUILT_IN_LENSES) {
-    if (!agents.some((agent) => agent.name === lens.name) && hasContract(lens.name)) {
-      agents.push({ ...lens, ...rawAgents.get(lens.name) });
-    }
-  }
-  return { ...info, agents };
 }
 
 /** What a review runs or obeys unattended — lens `checks`, repo `gates`, and the project's own lens
@@ -123,9 +98,6 @@ function lensFilesAt(ref, dir, cwd) {
   }
 }
 
-/** RMA-511: the correctness lens walks each changed method; it runs on opus. */
-export const BUILT_IN_LENSES = [{ name: 'correctness', enabled: true, model: 'opus', skills: [], rules: [], pairedDocs: [] }];
-
 /** "The reviewer is main's copy" holds only while the local marketplace clone is current: fetch it and
  * fast-forward a clean clone on main, as /plugin marketplace update would. A clone that cannot be
  * moved, or no network, leaves the run going with a warning. Returns the reviewer's short SHA. */
@@ -165,10 +137,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const tmp = resolve('.review', 'tmp');
   mkdirSync(tmp, { recursive: true });
 
-  const info = JSON.parse(execFileSync('npx', ['-y', '-p', HARNESS, 'review-info'], { encoding: 'utf8' }));
-  const scan = spawnSync('npx', ['-y', '-p', HARNESS, 'review-gate', '--secrets-only', '--base', info.base], { encoding: 'utf8' });
-  if (scan.status !== 0) {
-    console.error(tail(`${scan.stdout}${scan.stderr}`));
+  const info = { base: resolveBase(), hash: computeReviewHash(), config: loadConfig() };
+  const secrets = scanForSecrets(getCumulativeDiff(info.base), info.config.secretAllowlist);
+  if (secrets.length) {
+    for (const finding of secrets) console.error(`review-prepare: possible secret (${finding.pattern}) at ${finding.file}:${finding.line}`);
     process.exit(3);
   }
 
@@ -189,7 +161,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
   const rawConfigPath = resolve('.claude', 'review.config.json');
   const raw = JSON.parse(readFileSync(rawConfigPath, 'utf8'));
-  const config = mergeConfig(info.config, raw, (name) => existsSync(join(agentsSource, `review-${name}.md`)));
+  const config = info.config;
   let baseRaw = null;
   try {
     baseRaw = JSON.parse(git('show', `${info.base}:.claude/review.config.json`));

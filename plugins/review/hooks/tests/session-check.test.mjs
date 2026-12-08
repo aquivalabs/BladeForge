@@ -50,7 +50,7 @@ const say = (root, gh = 'in') => {
 };
 
 const OLD = 'npx -y -p bladeforge-review-harness@latest review-gate\n';
-const NEW = 'npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only\nbash "$HOME/x/review-push.sh" "$1"\n';
+const NEW = 'node "$HOME/x/harness.mjs" gate --secrets-only\nbash "$HOME/x/review-push.sh" "$1"\n';
 
 {
   const [line] = say(project({ hook: OLD }));

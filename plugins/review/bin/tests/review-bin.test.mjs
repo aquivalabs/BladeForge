@@ -2,7 +2,8 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { BUILT_IN_LENSES, copyProjectLenses, findWorkflowDir, mergeConfig, trustedCommands } from '../review-prepare.mjs';
+import { copyProjectLenses, findWorkflowDir, trustedCommands } from '../review-prepare.mjs';
+import { deriveOverall, hashDiff, loadConfig, scanForSecrets } from '../harness.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -157,34 +158,40 @@ check(
   ['fixed', 'repeated', 'fixer-disputed']
 );
 
+// The harness in the plugin (RMA-513): defaults, overrides, the hash and the secret scan as the npm package had them.
+const configIn = (config) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'config-'));
+  if (config) {
+    mkdirSync(join(cwd, '.claude'));
+    writeFileSync(join(cwd, '.claude', 'review.config.json'), JSON.stringify(config));
+  }
+  return loadConfig(cwd);
+};
+const lensLine = (agent) => `${agent.name}:${agent.enabled}${agent.model ? `@${agent.model}` : ''}`;
 check(
-  'merge takes blocking, blockAt, samples and model back from the file',
-  mergeConfig(
-    { agents: [{ name: 'leak', threshold: 9 }] },
-    { agents: [{ name: 'leak', blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }] }
+  'harness: the defaults are the five lenses plus correctness on opus',
+  configIn(null).agents.map(lensLine),
+  ['craft:true', 'architecture:true', 'tests:true', 'docs:true', 'security:true', 'correctness:true@opus']
+);
+check(
+  'harness: a listed lens overrides its default field by field, extras are appended',
+  configIn({ agents: [{ name: 'correctness', enabled: false }, { name: 'leak', blockAt: 'minor', samples: 2 }] }).agents.slice(-2).map((agent) => `${lensLine(agent)}:${agent.blockAt ?? ''}`),
+  ['correctness:false@opus:', 'leak:undefined:minor']
+);
+check(
+  'harness: .review/ files never change the hash',
+  hashDiff('diff --git a/x.js b/x.js\n+1\n') === hashDiff('diff --git a/x.js b/x.js\n+1\ndiff --git a/.review/a.json b/.review/a.json\n+{}\n'),
+  true
+);
+check(
+  'harness: secret scan flags an assignment, skips an allowlisted value and prose',
+  // The keyword is split so this file's own diff does not trip the scan it tests.
+  scanForSecrets(`+++ b/a.env\n@@ -0,0 +1,3 @@\n+pass${'word'} = hunter2hunter2\n+pass${'word'} = EXAMPLE_VALUE_1\n+the secret candidate list\n`, []).map(
+    (finding) => `${finding.pattern}@${finding.line}`
   ),
-  { agents: [{ name: 'leak', threshold: 9, blocking: false, blockAt: 'minor', samples: 2, model: 'opus' }, ...BUILT_IN_LENSES] }
+  ['generic-secret@1']
 );
-check(
-  'merge adds correctness to a project that never listed it',
-  mergeConfig({ agents: [{ name: 'docs' }] }, { agents: [] }).agents.map((agent) => `${agent.name}:${agent.enabled}:${agent.model}`),
-  ['docs:undefined:undefined', 'correctness:true:opus']
-);
-check(
-  'merge adds no built-in lens whose contract the reviewer clone lacks',
-  mergeConfig({ agents: [{ name: 'docs' }] }, { agents: [] }, () => false).agents.map((agent) => agent.name),
-  ['docs']
-);
-check(
-  'merge keeps a project that turned correctness off',
-  mergeConfig({ agents: [{ name: 'correctness', enabled: false }] }, { agents: [{ name: 'correctness', enabled: false }] }).agents.map((agent) => agent.enabled),
-  [false]
-);
-check(
-  'merge: an off switch the harness dropped still wins',
-  mergeConfig({ agents: [] }, { agents: [{ name: 'correctness', enabled: false }] }).agents.map((agent) => `${agent.name}:${agent.enabled}`),
-  ['correctness:false']
-);
+check('harness: overall is PASS only when every lens passed', [deriveOverall({ a: { verdict: 'PASS' } }), deriveOverall({ a: { verdict: 'PASS' }, b: { verdict: 'FAIL' } }), deriveOverall({})], ['PASS', 'FAIL', 'FAIL']);
 
 const raised = (key, severity, blocking = severity !== 'minor') => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });
 check(
