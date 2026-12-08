@@ -114,9 +114,17 @@ done
 # Trigger "pr" (the default): only a branch with an open PR, draft included. Checked here, not in the
 # pre-push hook, so the push never waits on the network.
 trigger=$(git show "$SHA:.claude/review.config.json" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).trigger||"pr")}catch{console.log("pr")}})')
-if [ "$trigger" = "pr" ] && ! gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN; then
-  say "no open PR for $BRANCH; nothing to review"
-  exit 0
+# A branch's first push always comes before its PR (gh pr create needs the branch on the remote), so
+# the job waits for the PR as it waits for the push.
+if [ "$trigger" = "pr" ]; then
+  for _ in $(seq 1 60); do
+    gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN && break
+    sleep 10
+  done
+  if ! gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN; then
+    say "no open PR for $BRANCH within 10 minutes; nothing to review"
+    exit 0
+  fi
 fi
 
 # One job at a time on this machine. A queue whose holder died (crash, reboot, SIGKILL) is taken over.

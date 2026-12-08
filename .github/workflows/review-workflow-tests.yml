@@ -9,6 +9,7 @@ on:
     paths:
       - "plugins/review-workflow/**"
       - "plugins/review/bin/**"
+      - "plugins/review/hooks/**"
       - "plugins/git/hooks/**"
       - "scripts/review-outcomes.mjs"
       - ".github/workflows/review-workflow-tests.yml"
@@ -29,7 +30,9 @@ jobs:
       - name: Run the skill-texts suite
         run: node --test plugins/review-workflow/tests/skill-texts.test.mjs
       - name: Run the background review scripts' tests
-        run: node plugins/review/bin/tests/review-bin.test.mjs
+        run: |
+          node plugins/review/bin/tests/review-bin.test.mjs
+          node plugins/review/hooks/tests/session-check.test.mjs
       - name: Run the checkout guard's tests
         run: |
           node plugins/git/hooks/tests/checkout-guard.test.mjs

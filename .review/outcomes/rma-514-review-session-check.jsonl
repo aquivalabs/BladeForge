@@ -1,0 +1,2 @@
+{"key":"docs:docs/mechanisms/review-background.md","lens":"docs","severity":"minor","blocking":false,"where":"docs/mechanisms/review-background.md:13","outcome":"raised","run":1,"at":"2026-12-08T15:07:20.352Z"}
+{"key":"correctness:plugins/review/hooks/session-check.sh","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/hooks/session-check.sh:170-174","outcome":"raised","run":1,"at":"2026-12-08T15:07:20.352Z"}
