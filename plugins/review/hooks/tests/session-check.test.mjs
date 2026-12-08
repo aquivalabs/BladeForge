@@ -16,12 +16,12 @@ const check = (desc, actual, expected) => {
   ok ? pass++ : fail++;
 };
 
-const project = ({ config = true, hook = null, localHook = null }) => {
+const project = ({ config = true, hook = null, localHook = null, trigger = null }) => {
   const root = mkdtempSync(join(tmpdir(), 'session-check-'));
   execFileSync('git', ['init', '-q'], { cwd: root });
   mkdirSync(join(root, '.claude'));
   mkdirSync(join(root, '.husky'));
-  if (config) writeFileSync(join(root, '.claude', 'review.config.json'), '{"agents": []}');
+  if (config) writeFileSync(join(root, '.claude', 'review.config.json'), JSON.stringify({ agents: [], ...(trigger && { trigger }) }));
   if (hook) writeFileSync(join(root, '.husky', 'pre-push'), hook);
   if (localHook) {
     // A hook that lives under .git and is never committed, found through core.hooksPath.
@@ -58,6 +58,7 @@ check(
   true
 );
 check('an upgraded local hook is silent', say(project({ localHook: NEW })), []);
+check('trigger "manual" keeps a deliberately blocking local hook silent', say(project({ localHook: OLD, trigger: 'manual' }), 'out'), []);
 check('both problems, one line each', say(project({ hook: OLD }), 'out').length, 2);
 
 console.log(`\n${pass} passed, ${fail} failed`);

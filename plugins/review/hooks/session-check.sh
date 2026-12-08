@@ -5,6 +5,9 @@
 # Says so in one line to whoever opens the project. Never edits a file; silent when all is in place.
 ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
 [ -f "$ROOT/.claude/review.config.json" ] || exit 0
+# A project that keeps its review local and blocking on purpose says so with trigger "manual".
+trigger=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).trigger||"pr")}catch{console.log("pr")}' "$ROOT/.claude/review.config.json")
+[ "$trigger" = "manual" ] && exit 0
 problems=()
 # The hook git runs (core.hooksPath respected, so a local .git hook counts) and husky's own file.
 active=$(git -C "$ROOT" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null)
