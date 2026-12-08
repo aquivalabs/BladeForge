@@ -7,6 +7,7 @@ own file tree and evals/result.json, emits a multi-page static site under showca
     showcase/index.html                 landing — hero duo + flagship row + full grid
     showcase/skill/<plugin>__<name>.html one page per skill (no modal)
     showcase/skill/cicero.html          curated page for the CICERO plugin (no SKILL.md)
+    showcase/skill/<plugin>.html        one page per plugin that ships commands and no skill
     showcase/assets/base.css            shared styles
     showcase/assets/dots.js             the interactive point-field background
     showcase/assets/video/<slug>.mp4    optional demo film; a page shows it when the file exists
@@ -21,6 +22,7 @@ import json, os, math, hashlib, html as _html, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "plugins/scout/skills/scout/catalog.json")
+MARKETPLACE = os.path.join(ROOT, ".claude-plugin/marketplace.json")
 OUTDIR = os.path.join(ROOT, "showcase")
 ASSET_V = "dev"  # set by build() from the asset contents
 
@@ -133,6 +135,46 @@ def load():
             "best":it.get("best-for","") or "","needs":it.get("needs") or [],
             "tags":ch.get("tags") or [],"hooks":bool(it.get("hooks")),
             "tree":tree,"trig":trig,"effect":effect,"security":security,"category":it.get("category"),
+        })
+    out.sort(key=lambda s:s["id"])
+    return out
+
+def frontmatter(path):
+    """The flat `key: value` lines between the leading `---` fences of a command file."""
+    text=open(path).read()
+    if not text.startswith("---"): return {}
+    out={}
+    for line in text.split("---",2)[1].splitlines():
+        if ":" in line:
+            k,v=line.split(":",1); out[k.strip()]=v.strip()
+    return out
+
+def load_commands():
+    """Plugins in marketplace.json that ship slash commands and no skill: the catalog has no row
+    for them, so each gets a card and a page keyed by its plugin name (RMA-494)."""
+    out=[]
+    for p in json.load(open(MARKETPLACE))["plugins"]:
+        name=p["name"]; pdir=os.path.join(ROOT,"plugins",name); cdir=os.path.join(pdir,"commands")
+        if name in CURATED or os.path.isdir(os.path.join(pdir,"skills")) or not os.path.isdir(cdir): continue
+        cmds=[]
+        for f in sorted(os.listdir(cdir)):
+            if not f.endswith(".md"): continue
+            fm=frontmatter(os.path.join(cdir,f)); c=f[:-3]
+            cmds.append({"call":f"/{name}" if c==name else f"/{name}:{c}",
+                         "desc":fm.get("description",""),"hint":fm.get("argument-hint","")})
+        tree=[]
+        for root,dirs,files in os.walk(pdir):
+            dirs[:]=sorted(d for d in dirs if not d.startswith("."))
+            for f in sorted(files):
+                fp=os.path.join(root,f); tree.append({"path":os.path.relpath(fp,pdir),"bytes":os.path.getsize(fp)})
+        manifest=json.load(open(os.path.join(pdir,".claude-plugin/plugin.json")))
+        out.append({
+            "id":name,"plugin":name,"folder":None,"slug":name,"kind":"command",
+            "version":manifest.get("version",""),"purpose":p.get("description","") or "",
+            "activates":"","best":"","needs":[],"tags":[],"hooks":os.path.isdir(os.path.join(pdir,"hooks")),
+            "commands":cmds,"tree":tree,"trig":None,"effect":None,"security":None,
+            # a command is a tool the user runs by hand, so it browses under Workflow
+            "category":"workflow",
         })
     out.sort(key=lambda s:s["id"])
     return out
@@ -400,8 +442,36 @@ def cicero_page():
 </body></html>"""
     return body
 
+def command_page(s):
+    src=f"{REPO}/tree/main/plugins/{s['plugin']}"
+    kind=("commands" if len(s["commands"])>1 else "command")+(" + hooks" if s["hooks"] else "")
+    calls="".join(f'<div class="when" style="margin-bottom:.5rem"><code>{esc(c["call"])}{(" "+esc(c["hint"])) if c["hint"] else ""}</code><br>{esc(c["desc"])}</div>' for c in s["commands"])
+    body=head(f"{s['id']} · Skill Marketplace", rel="../",
+              og=og_tags(f"{s['id']} — BladeForge", s['purpose'], f"skill/{s['slug']}.html", s['slug']))
+    body+=f"""
+<div class="page" style="--dc:var(--dc-{esc(s['plugin'])})">
+  <a class="back" href="../index.html">← all skills</a>
+  <header class="p-head">
+    <div class="p-badge">{esc(s['plugin'])}</div>
+    <h1 class="p-id">{esc(s['id'])} <span class="p-ver">v{esc(s['version'])}</span></h1>
+    <p class="p-purpose">{esc(s['purpose'])}</p>
+    <div class="p-install"><b>install</b> <code>/plugin install {esc(s['plugin'])}@{MARKET}</code></div>
+    <div class="srcrow"><a class="srclink" href="{src}" target="_blank" rel="noopener">↗ source on GitHub</a></div>
+  </header>
+  <div class="p-body">
+    {demo_block(s['slug'])}
+    {extras_block(s['slug'])}
+    <section class="p-sec"><h3>run it</h3>{calls}<div class="when">A command runs only when you type it; Claude never picks it on its own, so it has no trigger to measure.</div></section>
+    <section class="p-sec"><h3>ships as</h3><div class="kv"><span class="lab">kind</span><code>{esc(kind)}</code></div></section>
+    <section class="p-sec"><h3>what’s inside</h3>{tree_block(s)}</section>
+  </div>
+</div>
+{FOOT.replace('__REL__','../').replace('__V__',ASSET_V)}
+</body></html>"""
+    return body
+
 # ---------- index ----------
-def index_page(skills, doms, pal):
+def index_page(skills, commands, doms, pal):
     by_id={s["id"]:s for s in skills}
     heroes=[]
     for hid in HERO_IDS:
@@ -412,12 +482,12 @@ def index_page(skills, doms, pal):
     # client data: everything the grid needs
     gdata=[{"id":s["id"],"plugin":s["plugin"],"slug":s["slug"],"version":s["version"],
             "purpose":s["purpose"],"activates":s["activates"],"best":s["best"],
-            "needs":s["needs"],"tags":s["tags"],
+            "needs":s["needs"],"tags":s["tags"],"kind":s.get("kind","skill"),
             "category":s.get("category"),"demo":has_demo(s["slug"]),"demoV":demo_version(s["slug"]) if has_demo(s["slug"]) else "",
             "trig":(s["trig"]["score"] if s["trig"] else None),"trigAcc":(s["trig"]["acc"] if s["trig"] else None),
             "effect":(signed(s["effect"]["delta"]) if s["effect"] else None),"effectCls":(eff_cls(s["effect"]["verdict"]) if s["effect"] else None),
-            "sec":([s["security"]["passed"],s["security"]["total"]] if s["security"] else None)} for s in skills]
-    cats=[c for c in CATEGORY_ORDER if any(s.get("category")==c for s in skills)]
+            "sec":([s["security"]["passed"],s["security"]["total"]] if s["security"] else None)} for s in skills+commands]
+    cats=[c for c in CATEGORY_ORDER if any(s.get("category")==c for s in skills+commands)]
     payload=json.dumps({"skills":gdata,"palette":pal,"domains":doms,"categories":cats,"catLabels":CATEGORY_LABELS}, ensure_ascii=False).replace("</script>","<\\/script>")
     h=head("Skill Marketplace", rel="",
            og=og_tags("BladeForge — a skill marketplace for Claude Code",
@@ -427,7 +497,7 @@ def index_page(skills, doms, pal):
 <div class="wrap">
   <header class="top">
     <div class="brand"><h1>Skill Marketplace<span class="d">.</span></h1>
-      <span class="counts"><b id="total">{len(skills)}</b> skills · <b id="doms">{len(doms)}</b> domains</span></div>
+      <span class="counts"><b id="total">{len(skills)}</b> skills · <b>{len(commands)}</b> commands · <b id="doms">{len(doms)}</b> domains</span></div>
     <p class="lede">A curated marketplace of Claude Code skills — each one shows what it does, when it fires, what it touches, and its measured trigger, effect and safety.</p>
     <p class="lede-more"><a href="journal/index.html">The Journal — field notes on building a good skill, and how we measure one →</a></p>
   </header>
@@ -504,12 +574,12 @@ function chips(s){const c=[];
   return c.length?`<div class="metrics">${c.join('')}</div>`:'';}
 function match(s){if(st.cat&&s.category!==st.cat)return false;
   if(st.q){const h=(s.id+' '+s.purpose+' '+s.activates+' '+s.best).toLowerCase();if(!h.includes(st.q))return false;}return true;}
-function card(s){const[ns,nm]=s.id.split(':');const a=document.createElement('a');a.className='card';a.href='skill/'+encodeURIComponent(s.slug)+'.html';
+function card(s){const[ns,nm]=s.id.split(':');const idh=nm===undefined?esc(s.id):`<span class="ns">${esc(ns)}:</span>${esc(nm)}`;const a=document.createElement('a');a.className='card';a.href='skill/'+encodeURIComponent(s.slug)+'.html';
   a.style.setProperty('--dc',String(PAL[s.plugin]||''));
   if(s.demo){a.dataset.demo=s.slug;a.dataset.demoV=s.demoV;wireDemo(a);}
-  a.innerHTML=`<div class="head"><span class="id"><span class="ns">${esc(ns)}:</span>${esc(nm)}</span><span class="ver">v${esc(s.version)}</span></div>
+  a.innerHTML=`<div class="head"><span class="id">${idh}</span><span class="ver">v${esc(s.version)}</span></div>
     <div class="body"><div class="purpose">${esc(s.purpose)}</div>${chips(s)}
-    <div class="meta">${tagB(s.tags)}<span class="sep"></span>${s.needs.length?`<span class="needs"><b>needs</b> ${esc(s.needs.length)}</span>`:''}</div></div>`;
+    <div class="meta">${s.kind==='command'?'<span class="badge b-ro">command</span>':tagB(s.tags)}<span class="sep"></span>${s.needs.length?`<span class="needs"><b>needs</b> ${esc(s.needs.length)}</span>`:''}</div></div>`;
   return a;}
 function render(){const sh=SK.filter(match);const g=document.getElementById('grid');g.innerHTML='';sh.forEach(s=>g.appendChild(card(s)));
   document.getElementById('empty').hidden=sh.length>0;}
@@ -518,8 +588,8 @@ render();
 
 # ---------- build ----------
 def build():
-    skills=load()
-    doms=sorted({s["plugin"] for s in skills})
+    skills=load(); commands=load_commands()
+    doms=sorted({s["plugin"] for s in skills+commands})
     pal=palette(doms)
     os.makedirs(os.path.join(OUTDIR,"skill"), exist_ok=True)
     os.makedirs(os.path.join(OUTDIR,"assets"), exist_ok=True)
@@ -531,11 +601,13 @@ def build():
     ASSET_V=hashlib.sha1((css+DOTS_JS).encode()).hexdigest()[:10]
     open(os.path.join(OUTDIR,"assets","base.css"),"w").write(BASE_CSS.replace("__DCVARS__",dcvars))
     open(os.path.join(OUTDIR,"assets","dots.js"),"w").write(DOTS_JS)
-    open(os.path.join(OUTDIR,"index.html"),"w").write(index_page(skills,doms,pal))
+    open(os.path.join(OUTDIR,"index.html"),"w").write(index_page(skills,commands,doms,pal))
     for s in skills:
         open(os.path.join(OUTDIR,"skill",f"{s['slug']}.html"),"w").write(skill_page(s))
+    for c in commands:
+        open(os.path.join(OUTDIR,"skill",f"{c['slug']}.html"),"w").write(command_page(c))
     open(os.path.join(OUTDIR,"skill","cicero.html"),"w").write(cicero_page())
-    print(f"gen_showcase: wrote index + {len(skills)} skill pages + cicero, {len(doms)} domains -> showcase/")
+    print(f"gen_showcase: wrote index + {len(skills)} skill pages + {len(commands)} command pages + cicero, {len(doms)} domains -> showcase/")
 
 # ---------- assets ----------
 BASE_CSS = r"""
