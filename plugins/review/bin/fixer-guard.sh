@@ -21,7 +21,8 @@ while IFS= read -r file; do
     echo "fixer-guard: refused — $file is not named by any finding"
     exit 1
   fi
-  for protected in "$@"; do
+  # .review/ holds the attestations and journals: never the fixer's, whatever the config says.
+  for protected in .review/ "$@"; do
     case "$file" in
       "$protected"*)
         echo "fixer-guard: refused — $file is under protected $protected"
