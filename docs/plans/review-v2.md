@@ -78,7 +78,7 @@ flowchart LR
   - after a `-p` session the worktree stays (listed `locked`), so the wrapper removes that worktree and its `worktree-…` branch when the job ends, whatever the outcome.
 - **Order.** The wrapper first creates the worktree with a one-shot `claude -w review-<branch>-<sha7> -p "exit"` (no tools), which leaves it at `.claude/worktrees/review-<branch>-<sha7>`. Everything after that runs with that directory as cwd: the shell steps below, then the review session started there with plain `claude -p` (no `-w`).
 - **The wrapper gathers the inputs; the model only judges.** The wrapper runs, in the worktree: `git fetch origin main`, `review-info --base origin/main`, the diff and numstat, the secret scan, the lens `checks` and repo `gates`, and `run-copy.mjs`, exactly as `review.md` steps 1–3 do today. The model session then gets one task: run the Workflow tool on the prepared script and print its return as JSON.
-- **The review session.** `claude -p` in that worktree (the wrapper is already detached, so no `--bg`), `--output-format json`, `--permission-mode default`, `--max-budget-usd` from config. Allowed: `Workflow`, and for the lens subagents `Read`, `Grep`, `Glob`, `Skill` and read-only `git` (`Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git show:*)`). The diff file and the lens contracts are placed inside the worktree (`.review/tmp/`, gitignored), so no path a lens needs lies outside it. Anything else is denied, never prompted. The wrapper reads the Workflow return from the session's JSON output, then writes `lens-stats` and, on pass, the attestation itself (`review-attest`).
+- **The review session.** `claude -p` in that worktree (the wrapper is already detached, so no `--bg`), `--output-format json`, `--permission-mode default`, `--max-budget-usd` from config. Allowed: `Workflow`, and for the lens subagents `Read(./**)`, `Grep(./**)`, `Glob(./**)`, `Skill` and read-only `git`; never the bare `Read` (it reads anywhere) and no deny rule over `//**` (a deny outranks every allow and also blocks the worktree) (`Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git show:*)`). The diff file and the lens contracts are placed inside the worktree (`.review/tmp/`, gitignored), so no path a lens needs lies outside it. Anything else is denied, never prompted. The wrapper reads the Workflow return from the session's JSON output, then writes `lens-stats` and, on pass, the attestation itself (`review-attest`).
 - **Same base as CI.** The wrapper runs `git fetch origin main` and passes `--base origin/main` to `review-info` and `review-attest`, so the hash it attests is the one CI's `review-gate --base origin/main` recomputes.
 - **Limits.** One job at a time per machine across branches (a second waits); 60 minutes per job; `--max-budget-usd` per run. On any limit or failure, the job ends with a notification.
 
@@ -159,6 +159,12 @@ Each item on a fixture branch with a planted major in a non-protected file:
 - The wrapper's own pushes start no new job (the log shows one job).
 - A rejected push produces "review not started" within 10 minutes.
 - `review-outcomes.mjs` prints a per-lens table from the fixture's journal.
+
+## Spike results (2026-12-08)
+
+- **Spike 1, detached start — passed.** In a scratch repository a `pre-push` hook started `nohup bash -c '…' &` and exited; `git push` returned in 1 s. The detached job outlived the hook, saw the pushed SHA on the remote via `git ls-remote` on its second poll, and in a push that did not land it timed out as designed. Not tested: closing the terminal (`nohup` ignores SIGHUP).
+- **Spike 2, headless Workflow — passed.** `claude -p "Run the Workflow tool with scriptPath ./wf.js …" --output-format json` waited for the workflow and returned its value in 19 s; a haiku lens subagent read a file under `.review/tmp/`. With bare `Read` allowed, the lens also read `/etc/hosts`; with only `Read(./**)` it read inside the tree and was refused outside it. A deny rule `Read(//**)` blocked the workflow script itself.
+- **`claude -w`** creates the worktree from `main` and leaves it, `locked`, after a `-p` session (see part 2).
 
 ## Not proven yet — spikes before code
 
