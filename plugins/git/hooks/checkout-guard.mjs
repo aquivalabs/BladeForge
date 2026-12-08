@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Keeps two Claude Code sessions from moving HEAD under each other in one checkout (RMA-507).
-// Every session that runs git in a checkout records itself there; a session that then tries to switch
-// branches while another live session holds the same checkout is refused and told to use a worktree.
+// A session records itself in the checkout where it runs git, and only there; a session that then tries
+// to switch branches while another live session holds the same checkout is refused and told to use a
+// worktree. A session that ran no git there for IDLE_MS no longer holds it.
 // Usage (hooks.json): checkout-guard.mjs register | unregister | guard, with the hook's JSON on stdin.
 // Exit 2 with a message on stderr refuses the tool call; any error inside the guard lets the call through.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /** True when a shell command switches the branch of the checkout it runs in. */
@@ -41,6 +42,9 @@ function sessionPid() {
   return process.ppid;
 }
 
+/** A session holds a checkout only while its process lives and it ran git there within this window. */
+export const IDLE_MS = 2 * 60 * 60 * 1000;
+
 const alive = (pid) => {
   try {
     process.kill(Number(pid), 0);
@@ -49,6 +53,10 @@ const alive = (pid) => {
     return false;
   }
 };
+
+/** True when a recorded session still holds the checkout. */
+export const holds = (path, now = Date.now(), isAlive = alive) =>
+  isAlive(readFileSync(path, 'utf8')) && now - statSync(path).mtimeMs < IDLE_MS;
 
 function placeOf(cwd) {
   const top = git(cwd, 'rev-parse', '--show-toplevel');
@@ -70,12 +78,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       process.exit(0);
     }
 
-    const { top, dir } = placeOf(input.cwd);
+    // A session holds only the checkout it is in now: moving to a worktree frees the one it left.
+    const { top, root, dir } = placeOf(input.cwd);
+    for (const key of existsSync(root) ? readdirSync(root) : []) {
+      if (join(root, key) !== dir) rmSync(join(root, key, session), { force: true });
+    }
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, session), String(sessionPid()));
     if (mode !== 'guard' || !movesHead(input.tool_input?.command)) process.exit(0);
 
-    const others = readdirSync(dir).filter((name) => name !== session && alive(readFileSync(join(dir, name), 'utf8')));
+    const others = readdirSync(dir).filter((name) => name !== session && holds(join(dir, name)));
     if (others.length > 0) {
       process.stderr.write(
         `checkout-guard: another live Claude session (${others.length}) is working in ${top}; switching branches here would change its files under it. ` +
