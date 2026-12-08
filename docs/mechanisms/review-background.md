@@ -8,7 +8,8 @@ it. Merge needs the attestation it writes. Plan and decisions: [docs/plans/revie
 | piece | role |
 |---|---|
 | `hooks/pre-push` (here), `plugins/review/templates/husky-pre-push` (other projects) | `eval-gate` (here only) and the secret scan block the push; then `review-push.sh` |
-| `plugins/review/bin/review-push.sh` | per pushed branch: asks for a rebase when the remote holds the background review's own commits (`fixup(…)`, `chore: review …`); otherwise, if `trigger` allows, starts `review-bg.sh` detached and returns |
+| `plugins/review/bin/review-push.sh` | per pushed branch: if `trigger` allows, starts `review-bg.sh` detached and returns |
+| `plugins/review/hooks/before-push.sh` (Claude Code `PreToolUse` on `Bash`) | before an agent's `git push`: when the branch's remote holds only the background review's own commits (`fixup(…)`, `chore: review …`), rebases onto them so the push is not refused. A git pre-push hook cannot do this — git refuses a non-fast-forward push before it runs the hook. A push typed by hand needs `git pull --rebase` first |
 | `plugins/review/bin/review-bg.sh` | the job: waits until the pushed SHA is on the remote, takes the per-branch lock (a newer push stops the older job) and the machine queue, creates a built-in `claude -w` worktree and moves it to the SHA, then loops review run → fix round, at most two fix rounds; removes the worktree at the end |
 | `plugins/review/bin/review-prepare.mjs` | the inputs of one review run, as `/review` steps 1–3: `review-info`, diff, secret scan, lens `checks`, repo `gates`, `run-copy.mjs`; everything under `.review/tmp/` (gitignored) |
 | `REVIEW_WORKFLOW_DIR` | overrides where `review-prepare.mjs` takes `workflow.js` from (default: the marketplace clone); used when the marketplace repository reviews a change to its own reviewer |
@@ -29,4 +30,4 @@ it. Merge needs the attestation it writes. Plan and decisions: [docs/plans/revie
 
 ## Change trigger
 
-Editing anything under `plugins/review/bin/`, `hooks/pre-push`, the templates, or the `verdict`, `trigger`, `budget` and `fixer` config keys updates this page in the same PR.
+Editing anything under `plugins/review/bin/` or `plugins/review/hooks/`, `hooks/pre-push`, the templates, or the `verdict`, `trigger`, `budget` and `fixer` config keys updates this page in the same PR.
