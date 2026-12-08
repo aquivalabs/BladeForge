@@ -9,8 +9,11 @@ REMOTE=$1
 BRANCH=$2
 SHA=$3
 BIN=$(cd "$(dirname "$0")" && pwd)
-ROOT=$(git rev-parse --show-toplevel)
-STATE="$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir)" && pwd)/review"
+# The main checkout's root, even when the push came from a linked worktree: `claude -w` puts its
+# worktrees under the main root's .claude/worktrees/.
+COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+ROOT=$(dirname "$COMMON")
+STATE="$COMMON/review"
 SAFE=${BRANCH//\//-}
 LOCK="$STATE/$SAFE.lock"
 QUEUE="$STATE/.machine.lock"
