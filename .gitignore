@@ -28,3 +28,6 @@ users-files/
 
 # animated previews, built by the pages workflow from showcase/assets/video (scripts/gen-previews.mjs)
 showcase/assets/preview/
+
+# review run inputs, written by plugins/review/bin/review-prepare.mjs (RMA-16)
+.review/tmp/

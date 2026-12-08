@@ -24,8 +24,10 @@ issue, one branch: work found along the way gets its own issue before it is push
 - **English only** in all artifacts (skills, docs, commit messages, eval cases and test data). The user's own language lives only in the session; it is never written into the repository, not even as an eval input. Conversation language is the author's choice.
 - **The problem picks the language.** A new script or tool is written in the language that fits its problem best: the platforms it must run on, the system APIs it needs, and whether its runtime is already on the user's machine. If several languages fit equally, take the faster one, judged on what this tool does most: start-up time for something run every few seconds, throughput for a long job. Prefer the standard library; add a dependency only when the task needs one. State the choice and its reason in one line, in the plan or the tool's README. Scripts already in `scripts/` stay in their language; port one only as its own change.
 - **No `Co-Authored-By: Claude` / Anthropic attribution** trailers in commits or PR bodies.
-- **Changes land via PR — no direct pushes to `main`.** The `scout-gate` and `eval-gate` checks must
-  pass on the PR. On merge, the `scout-publish` workflow PATCH-bumps the affected plugin version(s),
+- **Changes land via PR — no direct pushes to `main`.** The `scout-gate`, `eval-gate` and
+  `review-gate` checks must pass on the PR. `review-gate` needs a PASS attestation for the PR's diff,
+  written by the background review that a push to a branch with an open PR starts
+  ([docs/mechanisms/review-background.md](docs/mechanisms/review-background.md)); a push never waits on it. On merge, the `scout-publish` workflow PATCH-bumps the affected plugin version(s),
   regenerates `catalog.json`, and pushes the result to `main` — no manual catalog or version step.
   See [docs/publishing.md](docs/publishing.md) for how auto-publish pushes to a protected `main`
   (a write deploy key allowed to bypass the `main-protection` ruleset).

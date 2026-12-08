@@ -103,7 +103,9 @@
       "threshold": 9,
       "skills": [
         "cerberus:leak-check"
-      ]
+      ],
+      "blockAt": "minor",
+      "samples": 2
     },
     {
       "name": "security-scan",
@@ -113,7 +115,26 @@
         "cerberus:security-scan"
       ],
       "rules": [],
-      "pairedDocs": []
+      "pairedDocs": [],
+      "blockAt": "minor",
+      "samples": 2
     }
-  ]
+  ],
+  "trigger": "pr",
+  "budget": {
+    "perRunUsd": 5,
+    "jobMinutes": 60
+  },
+  "fixer": {
+    "maxLinesPerFinding": 40,
+    "protectedPaths": [
+      ".github/",
+      "plugins/review/",
+      "plugins/review-workflow/",
+      "plugins/cerberus/",
+      "scripts/hillclimb/",
+      "hooks/",
+      ".claude/"
+    ]
+  }
 }

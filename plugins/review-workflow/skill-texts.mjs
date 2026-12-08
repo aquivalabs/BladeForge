@@ -3,9 +3,10 @@
 // SKILL.md path and its whole text, which the script puts into the lens prompt (RMA-395).
 // Usage: node skill-texts.mjs --agents-dir <abs dir of review-<lens>.md> --config <review.config.json>
 // Exits 1, naming the ids, when a configured skill has no readable SKILL.md: a lens never judges without it.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 /** Every skill id an enabled lens names: its `skills` and its `extensionSkill`. */
 export const configuredSkills = (config) => {
@@ -58,7 +59,7 @@ export const readSkillTexts = (agentsDir, config, read = (path) => readFileSync(
   return { texts, missing };
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: { 'agents-dir': { type: 'string' }, config: { type: 'string' } }, strict: true });
   if (!values['agents-dir'] || !values.config) {
     console.error('usage: skill-texts.mjs --agents-dir <dir> --config <review.config.json>');

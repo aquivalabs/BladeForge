@@ -17,10 +17,9 @@
 // call — that is what makes the "backstop" and "dispatch" groups reachable
 // without a real reviewer ever running.
 //
-// Groups, in the order the task's table lists them:
-//   score, countedMinor, criterion 6 accepts the round rule, round rule,
-//   Major ceiling, gate criteria (1-8), never writes, reconcile, untouched,
-//   dispatch, backstop.
+// Groups: score, gate criteria (1-8), never writes, reconcile, untouched,
+//   dispatch, backstop, and the later ones below. RMA-16 removed the
+//   attempt-based groups with the rules they tested.
 //
 // Run: node plugins/review-workflow/tests/workflow-rules.test.mjs
 
@@ -145,11 +144,9 @@ const lensEntry = (name, overrides = {}) => ({
 const baseArgs = (overrides = {}) => ({
   base: "main",
   hash: "deadbeef",
-  round: 1,
   changedFiles: [],
   diffPath: "/tmp/review.diff",
   config: { agents: [] },
-  priorPerAgent: null,
   ...overrides
 });
 
@@ -178,13 +175,12 @@ const lensResponse = ({ agentName = "lens", findings = [], claims = [], score = 
 });
 
 // ── Group: score ───────────────────────────────────────────────────────
-// 10 − 20×blocker − 3×major − 1×countedMinor; advisory is zero; a blocker
-// lands below zero.
+// 10 − 20×blocker − 3×major − 1×minor; advisory is zero; a blocker lands
+// below zero. Informational since RMA-16: the severity rule decides.
 
 console.log("\nscore");
 {
   const args = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("solo")] }
   });
   const response = lensResponse({
@@ -201,7 +197,7 @@ console.log("\nscore");
   check("no exception escapes the run", run.error === null, String(run.error));
   const entry = run.result?.perAgent?.[0];
   checkEqual(
-    "the formula: 10 − 20×blocker − 3×major − 1×countedMinor, two advisories included and ignored",
+    "the formula: 10 − 20×blocker − 3×major − 1×minor, two advisories included and ignored",
     entry?.score,
     10 - 20 * 1 - 3 * 1 - 1 * 1
   );
@@ -209,7 +205,6 @@ console.log("\nscore");
 }
 {
   const args = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("advisoryOnly")] }
   });
   const response = lensResponse({
@@ -223,176 +218,22 @@ console.log("\nscore");
   checkEqual("advisories alone never deduct anything", run.result?.perAgent?.[0]?.score, 10);
 }
 
-// ── Group: countedMinor ─────────────────────────────────────────────────
-// In attempts 1 and 2 each minor costs 1; from the third attempt each costs 0
-// — the same fixture at round 2 and round 3 scores 8 and 10, and `attempt`
-// (the cumulative clock a fix does not reset) decides it when the caller
-// passes one: round 1 at attempt 3 also scores 10, round 2 at attempt 2 still 8.
-
-console.log("\ncountedMinor");
-{
-  const minorPair = () => [
-    finding({ severity: "minor", where: "src/a.ts:1" }),
-    finding({ severity: "minor", where: "src/b.ts:1" })
-  ];
-  const argsRound2 = baseArgs({ round: 2, config: { agents: [lensEntry("solo")] } });
-  const runRound2 = await runWorkflow({
-    args: argsRound2,
-    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: minorPair(), score: 8 }) }
-  });
-  checkEqual("round 2: two minors cost 1 each, scoring 8", runRound2.result?.perAgent?.[0]?.score, 8);
-
-  const argsRound3 = baseArgs({ round: 3, config: { agents: [lensEntry("solo")] } });
-  const runRound3 = await runWorkflow({
-    args: argsRound3,
-    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: minorPair(), score: 10 }) }
-  });
-  checkEqual("round 3: the same two minors cost nothing, scoring 10", runRound3.result?.perAgent?.[0]?.score, 10);
-
-  // The fix that took eight attempts to attest: every fix reset `round` to 1, so the damper never fired.
-  const argsAttempt3 = baseArgs({ round: 1, attempt: 3, config: { agents: [lensEntry("solo")] } });
-  const runAttempt3 = await runWorkflow({
-    args: argsAttempt3,
-    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: minorPair(), score: 10 }) }
-  });
-  checkEqual("round 1 at attempt 3: the two minors cost nothing — the damper keys on the cumulative attempt", runAttempt3.result?.perAgent?.[0]?.score, 10);
-  checkEqual("round 1 at attempt 3: the minors are deferred, not dropped", runAttempt3.result?.perAgent?.[0]?.deferredMinors?.length, 2);
-  check("round 1 at attempt 3: two minors alone re-open nothing and the run attests", runAttempt3.result?.attest === true && runAttempt3.result?.perAgent?.[0]?.reopensRound === false);
-
-  const argsAttempt2 = baseArgs({ round: 2, attempt: 2, config: { agents: [lensEntry("solo")] } });
-  const runAttempt2 = await runWorkflow({
-    args: argsAttempt2,
-    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: minorPair(), score: 8 }) }
-  });
-  checkEqual("round 2 at attempt 2: the minors still cost 1 each", runAttempt2.result?.perAgent?.[0]?.score, 8);
-}
-
-// ── Group: criterion 6 accepts the round rule ───────────────────────────
-// A round-3 lens returning two Minors and scoring 10 passes criterion 6;
-// attest is not refused and refusedCriterion is null.
-
-console.log("\ncriterion 6 accepts the round rule");
-{
-  const args = baseArgs({ round: 3, config: { agents: [lensEntry("solo")] } });
-  const run = await runWorkflow({
-    args,
-    agents: {
-      "lens:solo": lensResponse({
-        agentName: "solo",
-        findings: [
-          finding({ severity: "minor", where: "src/a.ts:1" }),
-          finding({ severity: "minor", where: "src/b.ts:1" })
-        ],
-        score: 10
-      })
-    }
-  });
-  checkEqual("a round-3 lens scoring 10 on two minors passes criterion 6 unrefused", run.result?.attest, true);
-  checkEqual("refusedCriterion is null", run.result?.refusedCriterion, null);
-}
-
-// ── Group: round rule ───────────────────────────────────────────────────
-// A round-3 run of only Minors scores every lens 10, refuses nothing, and
-// still lists those Minors in the report and the returned payload.
-
-console.log("\nround rule");
-{
-  const args = baseArgs({
-    round: 3,
-    config: { agents: [lensEntry("alpha"), lensEntry("beta")] }
-  });
-  const run = await runWorkflow({
-    args,
-    agents: {
-      "lens:alpha": lensResponse({
-        agentName: "alpha",
-        findings: [finding({ severity: "minor", where: "src/alpha.ts:1", problem: "alpha's minor problem" })],
-        score: 10
-      }),
-      "lens:beta": lensResponse({
-        agentName: "beta",
-        findings: [finding({ severity: "minor", where: "src/beta.ts:1", problem: "beta's minor problem" })],
-        score: 10
-      })
-    }
-  });
-  check("attest is true, refusing nothing", run.result?.attest === true && run.result?.refusedCriterion === null);
-  checkEqual("every lens scores 10", run.result?.perAgent?.map((entry) => entry.score), [10, 10]);
-  checkIncludes("the report lists alpha's deferred minor by location", run.result?.report, "src/alpha.ts:1");
-  checkIncludes("the report lists beta's deferred minor by location", run.result?.report, "src/beta.ts:1");
-  checkEqual(
-    "the returned payload still carries those minors, not just the report",
-    run.result?.perAgent?.map((entry) => entry.deferredMinors.length),
-    [1, 1]
-  );
-}
-
-// ── Group: Major ceiling ─────────────────────────────────────────────────
-// From the third attempt, four Majors → three carried, one listed as deferred, none
-// rewritten to `minor` on the wire.
-
-console.log("\nMajor ceiling");
-{
-  const majors = [
-    finding({
-      severity: "major",
-      where: "src/mod.ts:1",
-      problem: "major A",
-      scenario: "reaches src/other1.ts and src/other2.ts and src/other3.ts and src/other4.ts"
-    }),
-    finding({
-      severity: "major",
-      where: "src/mod.ts:2",
-      problem: "major B",
-      scenario: "reaches src/other5.ts and src/other6.ts and src/other7.ts"
-    }),
-    finding({
-      severity: "major",
-      where: "src/mod.ts:3",
-      problem: "major C",
-      scenario: "reaches src/other8.ts and src/other9.ts"
-    }),
-    finding({
-      severity: "major",
-      where: "src/mod.ts:4",
-      problem: "major D",
-      scenario: "reaches src/other10.ts only"
-    })
-  ];
-  const args = baseArgs({ round: 3, config: { agents: [lensEntry("solo")] } });
-  const run = await runWorkflow({
-    args,
-    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: majors, score: 10 - 3 * 4 }) }
-  });
-  const entry = run.result?.perAgent?.[0];
-  checkEqual("all four majors are still on the wire, none demoted", entry?.findings?.map((f) => f.severity), [
-    "major",
-    "major",
-    "major",
-    "major"
-  ]);
-  check("three Majors are carried into the fix round", entry?.reopensRound === true);
-  checkEqual("exactly one deferred major is listed", entry?.deferredMajors?.length, 1);
-  checkEqual("the deferred one is major D, the lowest-reach", entry?.deferredMajors?.[0]?.problem, "major D");
-  checkIncludes("the report lists major D as deferred-this-round", run.result?.report, "deferred-this-round major at src/mod.ts:4");
-}
-
 // ── Group: gate criteria ─────────────────────────────────────────────────
-// Each of criteria 1, 2, 3, 5, 7 and 8 fails independently, setting
+// Each of criteria 1, 2, 3, 5 and 7 fails independently, setting
 // attest:false with refusedCriterion equal to its own number. Criterion 4
 // demotes a file-local major and says so, rather than ever failing (the
 // demotion happens in the Score phase, before the Gate phase runs, so a
 // major-with-local-scenario can never reach the gate at all — this is
-// asserted directly). Criterion 6 has its own passing fixture above, since
-// the score it re-checks is always internally consistent by construction and
-// can never independently fail.
+// asserted directly). Criterion 6 is gone with the score formula's last reader, and criterion 8
+// has no failing fixture: the report's disputed lines are built from the same findings the check
+// reads, so it cannot independently fail.
 
 console.log("\ngate criteria");
 
 // Criterion 1 — needs a retry before it parses; its own fixture per the task,
 // distinct from criterion 7's unstubbed lens.
 {
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const firstBad = { findings: [], summary: { agent: "solo", verdict: "PASS", score: 10, counts: { blocker: 0, major: 0, minor: 0, advisory: 0 }, one_line: "" } }; // missing claims
   const secondGood = lensResponse({ agentName: "solo", findings: [], score: 10 });
   const run = await runWorkflow({
@@ -405,7 +246,7 @@ console.log("\ngate criteria");
 
 // Criterion 2 — severity outside its enum.
 {
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: {
@@ -422,7 +263,7 @@ console.log("\ngate criteria");
 
 // Criterion 3 — a major or minor with no scenario.
 {
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: {
@@ -441,7 +282,7 @@ console.log("\ngate criteria");
 // never reaches criterion 4 as a violation; it reaches the report as a
 // demotion instead.
 {
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: {
@@ -472,7 +313,7 @@ console.log("\ngate criteria");
 // check against it could never fire. See "Deviations" / the friction log for
 // the one-line fix this exposed in workflow.js.
 {
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [], score: 3 }) }
@@ -482,7 +323,7 @@ console.log("\ngate criteria");
 }
 {
   // Contrast: an honestly-reported 10 with no findings passes.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [], score: 10 }) }
@@ -493,30 +334,11 @@ console.log("\ngate criteria");
 // Criterion 7 — a lens left unstubbed never dispatches; refused at 7, never
 // at 1, which is what pins the script's precedence rule.
 {
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("ghost")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("ghost")] } });
   const run = await runWorkflow({ args, agents: {} });
   checkEqual("criterion 7: an undispatched lens refuses the gate at 7, not 1", run.result?.refusedCriterion, 7);
   checkEqual("criterion 7: attest is false", run.result?.attest, false);
   checkEqual("criterion 7: the undispatched lens still shows the retry withRetry attempted", run.result?.perAgent?.[0]?.retried, true);
-}
-
-// Criterion 8 — a deferred Minor whose `where` is empty is reported with the
-// literal (empty) value, not the whereKey fallback the check searches for —
-// the mismatch this criterion exists to catch.
-{
-  const args = baseArgs({ round: 3, config: { agents: [lensEntry("solo")] } });
-  const run = await runWorkflow({
-    args,
-    agents: {
-      "lens:solo": lensResponse({
-        agentName: "solo",
-        findings: [finding({ severity: "minor", where: "", scenario: "stays wherever it stays" })],
-        score: 10
-      })
-    }
-  });
-  checkEqual("criterion 8: a deferred minor with a blank `where` refuses the gate at 8", run.result?.refusedCriterion, 8);
-  checkEqual("criterion 8: attest is false", run.result?.attest, false);
 }
 
 // ── Group: never writes ───────────────────────────────────────────────
@@ -528,27 +350,25 @@ console.log("\ngate criteria");
 console.log("\nnever writes");
 {
   check("the shim injects exactly the five names workflow.js expects", driver.length === 5, String(driver.length));
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [], score: 10 }) }
   });
-  checkEqual("the result object carries exactly its seven documented keys and no more", Object.keys(run.result ?? {}).sort(), [
+  checkEqual("the result object carries exactly its six documented keys and no more", Object.keys(run.result ?? {}).sort(), [
     "attest",
-    "capReached",
     "failedGates",
     "failedLenses",
     "perAgent",
     "refusedCriterion",
     "report"
   ]);
-  checkEqual("the eight phases run, in order, for an ordinary pass", run.phases, [
+  checkEqual("the seven phases run, in order, for an ordinary pass", run.phases, [
     "Dispatch",
     "Evidence critic",
     "Reconcile",
     "Untouched set",
     "Score",
-    "Round rules",
     "Gate",
     "Below-floor notice"
   ]);
@@ -561,7 +381,6 @@ console.log("\nnever writes");
 console.log("\nreconcile");
 {
   const args = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("alpha"), lensEntry("beta")] }
   });
   const run = await runWorkflow({
@@ -608,7 +427,6 @@ console.log("\nreconcile");
 console.log("\nuntouched");
 {
   const args = baseArgs({
-    round: 1,
     changedFiles: [
       { path: "src/components/Foo.tsx", added: 50, removed: 10 },
       { path: "src/components/Bar.tsx", added: 5, removed: 0 },
@@ -643,7 +461,6 @@ console.log("\ndispatch");
 {
   const builtins = ["craft", "architecture", "tests", "docs", "security"];
   const args = baseArgs({
-    round: 1,
     config: { agents: [...builtins.map((name) => lensEntry(name)), lensEntry("ghost")] }
   });
   const agents = Object.fromEntries(
@@ -668,7 +485,7 @@ console.log("\ndispatch");
 console.log("\nbackstop");
 {
   // Shape 1: the agent never calls back with a structured result at all.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("silent")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("silent")] } });
   const run = await runWorkflow({ args, agents: {} });
   const entry = run.result?.perAgent?.[0];
   checkEqual("a null-returning agent FAILs after a retry, not a first-try pass", entry?.dispatched, false);
@@ -687,7 +504,7 @@ console.log("\nbackstop");
 {
   // Shape 2: the agent calls back every time with a parsed object missing a
   // required top-level field (here, `summary`).
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("malformed")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("malformed")] } });
   const badEveryTime = { findings: [], claims: [] };
   const run = await runWorkflow({ args, agents: { "lens:malformed": badEveryTime } });
   const entry = run.result?.perAgent?.[0];
@@ -712,7 +529,6 @@ console.log("\nmachine facts");
   // A lens with facts gets them rendered into its prompt; a lens without gets no block. The whole
   // point is per-lens: a fact is the deterministic half of ONE lens's subject, not round furniture.
   const args = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("docs"), lensEntry("craft")] },
     machineFacts: {
       docs: [
@@ -739,7 +555,7 @@ console.log("\nmachine facts");
 
 {
   // Backwards compatibility: an older /review passes no machineFacts at all. No block, no crash.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({ args, agents: { "lens:solo": lensResponse({ agentName: "solo" }) } });
   check("no machineFacts key → no exception", run.error === null, String(run.error));
   const prompt = run.calls.find((c) => c.label === "lens:solo")?.prompt || "";
@@ -749,7 +565,6 @@ console.log("\nmachine facts");
 {
   // A zero exit renders as PASS — the lens cites it instead of re-proving it.
   const args = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("docs")] },
     machineFacts: { docs: [{ name: "docs-check", command: "python3 scripts/docs-check.py", exitCode: 0, output: "" }] }
   });
@@ -764,7 +579,7 @@ console.log("\nuniqueness");
 
 {
   // Two lenses at the same location → neither is unique there; a lens alone at its location is.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("alpha"), lensEntry("beta")], evidenceCritic: false } });
+  const args = baseArgs({ config: { agents: [lensEntry("alpha"), lensEntry("beta")], evidenceCritic: false } });
   const run = await runWorkflow({
     args,
     agents: {
@@ -790,7 +605,7 @@ console.log("\nevidence critic");
 
 {
   // A refuted finding is demoted to advisory with the reason attached; the score recovers.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: {
@@ -808,7 +623,7 @@ console.log("\nevidence critic");
 
 {
   // A confirmed finding is untouched, and an advisory is never sent to the critic.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const run = await runWorkflow({
     args,
     agents: {
@@ -827,7 +642,7 @@ console.log("\nevidence critic");
 
 {
   // The kill-switch: evidenceCritic false → no critic wave at all.
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")], evidenceCritic: false } });
+  const args = baseArgs({ config: { agents: [lensEntry("solo")], evidenceCritic: false } });
   const run = await runWorkflow({
     args,
     agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [finding({ severity: "major", scenario: "the wrong value reaches src/consumer.ts and renders there" })], score: 7, verdict: "PASS" }) }
@@ -835,32 +650,6 @@ console.log("\nevidence critic");
   const criticCalls = run.calls.filter((c) => c.label.startsWith("critic:"));
   checkEqual("evidenceCritic:false sends nothing to the critic", criticCalls.length, 0);
   checkEqual("the finding stands as reported", run.result?.perAgent?.[0]?.findings?.[0]?.severity, "major");
-}
-
-// ── Group: fix verification ──────────────────────────────────────────
-console.log("\nfix verification");
-
-{
-  // A re-dispatched failed lens gets its own prior findings and the narrowing instruction;
-  // a full round gets neither.
-  const priorFinding = finding({ severity: "major", where: "src/prior.ts:7", problem: "the prior problem" });
-  const args = baseArgs({
-    round: 2,
-    config: { agents: [lensEntry("solo")], evidenceCritic: false },
-    priorPerAgent: [{ name: "solo", verdict: "FAIL", score: 7, findings: [priorFinding] }]
-  });
-  const run = await runWorkflow({ args, agents: { "lens:solo": lensResponse({ agentName: "solo" }) } });
-  const prompt = run.calls.find((c) => c.label === "lens:solo")?.prompt || "";
-  check("the delta prompt says this is fix verification", prompt.includes("Fix verification"));
-  check("the lens sees its own prior finding", prompt.includes("src/prior.ts:7"));
-  check("the narrowing instruction is present", prompt.includes("needs NEW evidence to fail now"));
-}
-
-{
-  const args = baseArgs({ round: 1, config: { agents: [lensEntry("solo")], evidenceCritic: false }, priorPerAgent: null });
-  const run = await runWorkflow({ args, agents: { "lens:solo": lensResponse({ agentName: "solo" }) } });
-  const prompt = run.calls.find((c) => c.label === "lens:solo")?.prompt || "";
-  check("a full round carries no fix-verification block", !prompt.includes("Fix verification"));
 }
 
 // ── Group: zero-lens guard ─────────────────────────────────────────────
@@ -882,56 +671,6 @@ console.log("\nzero-lens guard");
   checkEqual("zero-lens: an all-disabled config does not attest", run.result?.attest, false);
 }
 
-// ── Group: convergence cap ──────────────────────────────────────────────
-// `attempt` is the cumulative re-review count that does NOT reset on a fix. Past
-// CONVERGENCE_CAP a still-red gate flags `capReached` so the orchestrator stops
-// looping; a clean round at the cap still attests — the cap never lowers the bar.
-
-console.log("\nconvergence cap");
-const failingLens = () =>
-  lensResponse({ agentName: "solo", findings: [finding({ severity: "blocker", where: "src/x.ts:1" })] });
-{
-  const args = baseArgs({
-    round: 1,
-    attempt: 6,
-    config: { agents: [lensEntry("solo", { threshold: 8 })], evidenceCritic: false }
-  });
-  const run = await runWorkflow({ args, agents: { "lens:solo": failingLens() } });
-  checkEqual("cap: a failing lens at attempt 6 does not attest", run.result?.attest, false);
-  checkEqual("cap: capReached is true at the cap", run.result?.capReached, true);
-  checkIncludes("cap: the report carries the cap notice", run.result?.report, "CONVERGENCE CAP REACHED");
-}
-{
-  const args = baseArgs({
-    round: 1,
-    attempt: 3,
-    config: { agents: [lensEntry("solo", { threshold: 8 })], evidenceCritic: false }
-  });
-  const run = await runWorkflow({ args, agents: { "lens:solo": failingLens() } });
-  checkEqual("cap: below the cap, a failing lens does not flag capReached", run.result?.capReached, false);
-}
-{
-  const args = baseArgs({
-    round: 1,
-    attempt: 9,
-    config: { agents: [lensEntry("solo", { threshold: 7 })], evidenceCritic: false }
-  });
-  const run = await runWorkflow({
-    args,
-    agents: { "lens:solo": lensResponse({ agentName: "solo", findings: [], score: 10 }) }
-  });
-  checkEqual("cap: a clean round at the cap still attests", run.result?.attest, true);
-  checkEqual("cap: a clean round is never capReached", run.result?.capReached, false);
-}
-{
-  const args = baseArgs({
-    round: 2,
-    config: { agents: [lensEntry("solo", { threshold: 8 })], evidenceCritic: false }
-  });
-  const run = await runWorkflow({ args, agents: { "lens:solo": failingLens() } });
-  checkEqual("cap: with no attempt arg, round 2 is well below the cap", run.result?.capReached, false);
-}
-
 // ── Group: deterministic gates ───────────────────────────────────────
 // A gate is an external oracle /review ran over the change set (eval-gate, a
 // typecheck, the suite). A nonzero exit REFUSES the attestation like the secret
@@ -945,7 +684,6 @@ console.log("\ndeterministic gates");
 
   // A passing gate does not block a green run.
   const passArgs = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("solo")] },
     gateResults: [{ name: "eval-gate", command: "bash scripts/eval-gate.sh", exitCode: 0, output: "ok" }]
   });
@@ -955,7 +693,6 @@ console.log("\ndeterministic gates");
 
   // A failing gate refuses a run whose every lens is green.
   const failArgs = baseArgs({
-    round: 1,
     config: { agents: [lensEntry("solo")] },
     gateResults: [{ name: "eval-gate", command: "bash scripts/eval-gate.sh", exitCode: 1, output: "stale: new-skill security" }]
   });
@@ -967,7 +704,7 @@ console.log("\ndeterministic gates");
   checkIncludes("gate: the report carries the gate name", failRun.result?.report, "eval-gate");
 
   // Backwards compatibility: an older /review passes no gateResults at all.
-  const noGateArgs = baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } });
+  const noGateArgs = baseArgs({ config: { agents: [lensEntry("solo")] } });
   const noGateRun = await runWorkflow({ args: noGateArgs, agents: greenSolo });
   check("gate: no gateResults key → no exception", noGateRun.error === null, String(noGateRun.error));
   check("gate: no gateResults key → still attests", noGateRun.result?.attest === true);
@@ -987,7 +724,7 @@ console.log("\nskills");
     "no-code-prose:policy": { path: "/m/plugins/no-code-prose/skills/policy/SKILL.md", text: "A comment is a pointer to a document, not prose." },
     "meta:ockham": { path: "/m/plugins/meta/skills/ockham/SKILL.md", text: "Make the simplest change that solves the problem." },
   };
-  const args = (extra = {}) => baseArgs({ round: 1, config: { agents: [entry] }, skillTexts, ...extra });
+  const args = (extra = {}) => baseArgs({ config: { agents: [entry] }, skillTexts, ...extra });
   const lens = { "lens:craft": lensResponse({ agentName: "craft" }) };
 
   const full = await runWorkflow({ args: args(), agents: lens });
@@ -1005,8 +742,139 @@ console.log("\nskills");
   const noTexts = await runWorkflow({ args: args({ skillTexts: null }), agents: lens });
   check("skills: no skillTexts from the caller → the lens fails", noTexts.result?.perAgent?.[0]?.verdict === "FAIL");
 
-  const none = await runWorkflow({ args: baseArgs({ round: 1, config: { agents: [lensEntry("solo")] } }), agents: { "lens:solo": lensResponse({ agentName: "solo" }) } });
+  const none = await runWorkflow({ args: baseArgs({ config: { agents: [lensEntry("solo")] } }), agents: { "lens:solo": lensResponse({ agentName: "solo" }) } });
   check("skills: a lens with no configured skill is unaffected", none.result?.attest === true);
+}
+
+// ── Group: severity verdict ─────────────────────────────────────────────
+// RMA-16: a grounded blocker or major in a blocking lens fails it; minors do
+// not by default; an ungrounded one is demoted; `blocking: false` makes the
+// lens advisory; `threshold` is ignored.
+
+console.log("\nseverity verdict");
+{
+  const args = (agentOverrides = {}) =>
+    baseArgs({ config: { agents: [lensEntry("solo", { threshold: 100, ...agentOverrides })] } });
+  const major = finding({ severity: "major", where: "src/a.ts:3", scenario: "breaks src/other.ts too" });
+  const run = async (findings, overrides) =>
+    runWorkflow({ args: args(overrides), agents: { "lens:solo": lensResponse({ agentName: "solo", findings }) } });
+
+  const failed = await run([major]);
+  checkEqual("severity: a grounded major fails the lens", failed.result?.perAgent?.[0]?.verdict, "FAIL");
+  check("severity: and the gate does not attest", failed.result?.attest === false);
+  checkIncludes("severity: the report shows counts and verdict", failed.result?.report, "- solo: blocker 0 · major 1 · minor 0 · advisory 0 — FAIL");
+
+  const minors = await run([1, 2, 3, 4, 5].map((n) => finding({ where: `src/m${n}.ts:1` })));
+  checkEqual("severity: five minors pass, whatever the threshold", minors.result?.perAgent?.[0]?.verdict, "PASS");
+  check("severity: minors attest", minors.result?.attest === true);
+
+  const ungrounded = await run([finding({ severity: "major", where: "src/a.ts", scenario: "breaks src/other.ts too" })]);
+  checkEqual("severity: a major with no line is demoted and passes", ungrounded.result?.perAgent?.[0]?.verdict, "PASS");
+  checkEqual("severity: the demotion says why", ungrounded.result?.perAgent?.[0]?.demotions?.[0]?.reason, "ungrounded");
+
+  const noEvidence = await run([finding({ severity: "blocker", where: "src/a.ts:1", evidence: "" })]);
+  checkEqual("severity: a blocker with no evidence is demoted and passes", noEvidence.result?.perAgent?.[0]?.verdict, "PASS");
+
+  const advisory = await run([major], { blocking: false });
+  checkEqual("severity: a non-blocking lens passes on a major", advisory.result?.perAgent?.[0]?.verdict, "PASS");
+
+  const strictMinor = await run([finding({ where: "src/a.ts:2" })], { blockAt: "minor" });
+  checkEqual("severity: blockAt minor fails on a grounded minor", strictMinor.result?.perAgent?.[0]?.verdict, "FAIL");
+  checkEqual("severity: and reports its blockAt", strictMinor.result?.perAgent?.[0]?.blockAt, "minor");
+
+  const strictUngrounded = await run([finding({ where: "src/a.ts" })], { blockAt: "minor" });
+  checkEqual("severity: blockAt minor demotes an ungrounded minor to advisory", [strictUngrounded.result?.perAgent?.[0]?.verdict, strictUngrounded.result?.perAgent?.[0]?.demotions?.[0]?.to], ["PASS", "advisory"]);
+
+  const defaultMinor = await run([finding({ where: "src/a.ts:2" })]);
+  checkEqual("severity: by default a minor does not block", defaultMinor.result?.perAgent?.[0]?.verdict, "PASS");
+}
+
+// ── Group: samples ─────────────────────────────────────────────────────
+// RMA-16: `samples: n` dispatches a lens n times; its findings are the union
+// by location, the higher severity kept where two samples meet.
+
+console.log("\nsamples");
+{
+  const args = (overrides = {}) =>
+    baseArgs({ config: { agents: [lensEntry("solo", overrides)], evidenceCritic: false } });
+  const other = "breaks src/other.ts too";
+
+  const union = await runWorkflow({
+    args: args({ samples: 2 }),
+    agents: {
+      "lens:solo": lensResponse({ agentName: "solo", findings: [finding({ where: "src/a.ts:1" })] }),
+      "lens:solo#2": lensResponse({ agentName: "solo", findings: [finding({ where: "src/b.ts:2" })] })
+    }
+  });
+  const unionEntry = union.result?.perAgent?.[0];
+  checkEqual("samples: two samples are two dispatches", union.labels.filter((label) => label.startsWith("lens:")), ["lens:solo", "lens:solo#2"]);
+  checkEqual("samples: distinct findings are unioned", unionEntry?.findings?.map((f) => f.where), ["src/a.ts:1", "src/b.ts:2"]);
+  checkEqual("samples: findingsTotal counts the union", unionEntry?.findingsTotal, 2);
+  checkEqual("samples: the entry reports its sample count", unionEntry?.samples, 2);
+
+  const merged = await runWorkflow({
+    args: args({ samples: 2 }),
+    agents: {
+      "lens:solo": lensResponse({ agentName: "solo", findings: [finding({ where: "src/a.ts:3" })] }),
+      "lens:solo#2": lensResponse({ agentName: "solo", findings: [finding({ severity: "major", where: "src/a.ts:3", scenario: other })] })
+    }
+  });
+  const mergedEntry = merged.result?.perAgent?.[0];
+  checkEqual("samples: one location from both samples is one finding at the higher severity", mergedEntry?.findings?.map((f) => f.severity), ["major"]);
+  checkEqual("samples: and the merged major fails the lens", mergedEntry?.verdict, "FAIL");
+
+  const missing = await runWorkflow({
+    args: args({ samples: 2 }),
+    agents: { "lens:solo": lensResponse({ agentName: "solo" }) }
+  });
+  checkEqual("samples: a missing second sample leaves the lens undispatched", missing.result?.perAgent?.[0]?.dispatched, false);
+  checkEqual("samples: and it fails", missing.result?.perAgent?.[0]?.verdict, "FAIL");
+
+  const single = await runWorkflow({ args: args(), agents: { "lens:solo": lensResponse({ agentName: "solo" }) } });
+  checkEqual("samples: by default a lens is dispatched once", single.labels.filter((label) => label.startsWith("lens:")), ["lens:solo"]);
+  checkEqual("samples: and reports one sample", single.result?.perAgent?.[0]?.samples, 1);
+}
+
+// ── Group: lens model ──────────────────────────────────────────────────
+// RMA-511: a lens runs on the tier its config entry names (opus, sonnet,
+// haiku); with none, or with any other value, on sonnet. Every sample too.
+
+console.log("\nlens model");
+{
+  const modelsFor = async (overrides) => {
+    const run = await runWorkflow({
+      args: baseArgs({ round: 1, config: { agents: [lensEntry("solo", overrides)], evidenceCritic: false } }),
+      agents: { lens: lensResponse({ agentName: "solo" }) }
+    });
+    return run.calls.filter((call) => call.label.startsWith("lens:")).map((call) => call.opts.model);
+  };
+  checkEqual("model: a lens configured with opus dispatches on opus", await modelsFor({ model: "opus" }), ["opus"]);
+  checkEqual("model: a lens with no model dispatches on sonnet", await modelsFor({}), ["sonnet"]);
+  checkEqual("model: an unknown model falls back to sonnet", await modelsFor({ model: "gpt-9" }), ["sonnet"]);
+  checkEqual("model: every sample runs on the configured tier", await modelsFor({ model: "opus", samples: 2 }), ["opus", "opus"]);
+}
+
+// ── Group: safety defaults ──────────────────────────────────────────────
+// A project that never set blockAt keeps its safety lenses strict: leak,
+// security and security-scan block on a grounded minor by default.
+
+console.log("\nsafety defaults");
+{
+  const minorAt = (name, overrides = {}) =>
+    runWorkflow({
+      args: baseArgs({ config: { agents: [lensEntry(name, overrides)] } }),
+      agents: { [`lens:${name}`]: lensResponse({ agentName: name, findings: [finding({ where: "src/a.ts:2" })] }) }
+    });
+  for (const name of ["leak", "security", "security-scan"]) {
+    const run = await minorAt(name);
+    checkEqual(`safety: ${name} fails on a grounded minor by default`, [run.result?.perAgent?.[0]?.verdict, run.result?.perAgent?.[0]?.blockAt], ["FAIL", "minor"]);
+  }
+  const docs = await minorAt("docs");
+  checkEqual("safety: another lens passes on a minor by default", [docs.result?.perAgent?.[0]?.verdict, docs.result?.perAgent?.[0]?.blockAt], ["PASS", "major"]);
+  const relaxed = await minorAt("security", { blockAt: "major" });
+  checkEqual("safety: an explicit blockAt wins over the safety default", relaxed.result?.perAgent?.[0]?.verdict, "PASS");
+  const prompt = (await minorAt("leak")).calls.find((call) => call.label === "lens:leak")?.prompt || "";
+  check("safety: the lens prompt names its blockAt and no threshold", prompt.includes("- blockAt: minor") && !prompt.includes("threshold:"));
 }
 
 // ── Summary ──────────────────────────────────────────────────────────

@@ -5,9 +5,10 @@
 // skillTexts) to a file; this script reads the skills itself, as skill-texts.mjs does, and embeds both.
 // Usage: node run-copy.mjs --args <args.json> --agents-dir <abs dir> --config <review.config.json> --out <copy.js>
 // Exits 1, naming the ids, when a configured skill has no readable SKILL.md: a lens never judges without it.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { readSkillTexts } from './skill-texts.mjs';
 
 /** The one line of workflow.js that reads the Workflow tool's `args`; the copy replaces it. */
@@ -22,7 +23,7 @@ export function embed(source, args) {
   return `${source.slice(0, at)}const parsedArgs = ${JSON.stringify(args)};${source.slice(at + ARGS_LINE.length)}`;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: { args: { type: 'string' }, 'agents-dir': { type: 'string' }, config: { type: 'string' }, out: { type: 'string' } },
     strict: true,

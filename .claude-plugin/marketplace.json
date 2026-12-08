@@ -122,7 +122,7 @@
     },
     {
       "name": "git",
-      "description": "Personal Git workflow skills — atomic commit splitting.",
+      "description": "Personal Git workflow skills — atomic commit splitting, and a hook that keeps a session from switching branches in a checkout another live Claude session is using.",
       "author": {
         "name": "Roman Maslennikov",
         "email": "rmaslennikov@aquivalabs.com"
