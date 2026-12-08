@@ -1,0 +1,3 @@
+{"key":"security-scan:plugins/review/bin/review-bg.sh","lens":"security-scan","severity":"advisory","blocking":false,"where":"plugins/review/bin/review-bg.sh:88-93","outcome":"raised","run":1,"at":"2026-12-08T18:30:33.046Z"}
+{"key":"security-scan:plugins/review/templates/review-gate.yml","lens":"security-scan","severity":"advisory","blocking":false,"where":"plugins/review/templates/review-gate.yml:16","outcome":"raised","run":1,"at":"2026-12-08T18:30:33.046Z"}
+{"key":"security-scan:plugins/review/templates/review-gate.yml","lens":"security-scan","severity":"advisory","blocking":false,"where":"plugins/review/templates/review-gate.yml:16 (and .github/workflows/review-gate.yml:23)","outcome":"raised","run":1,"at":"2026-12-08T18:30:33.046Z"}
