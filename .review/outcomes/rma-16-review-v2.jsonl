@@ -1,2 +1,3 @@
 {"key":"docs:docs/mechanisms/skill-eval.md:38 and ","lens":"docs","severity":"advisory","blocking":true,"where":"docs/mechanisms/skill-eval.md:38 and :257","outcome":"raised","run":1,"at":"2026-12-08T12:13:11.382Z"}
 {"key":"security-scan:plugins/review/bin/review-bg.sh","lens":"security-scan","severity":"minor","blocking":true,"where":"plugins/review/bin/review-bg.sh:25","outcome":"raised","run":1,"at":"2026-12-08T12:13:11.382Z"}
+{"key":"security-scan:plugins/review/bin/fixer-guard.sh (guard) with .claude/review.config.json fixer.protectedPaths","lens":"security-scan","severity":"advisory","blocking":false,"where":"plugins/review/bin/fixer-guard.sh (guard) with .claude/review.config.json fixer.protectedPaths","outcome":"raised","run":1,"at":"2026-12-08T12:44:38.563Z"}
