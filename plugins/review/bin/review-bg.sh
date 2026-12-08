@@ -22,11 +22,9 @@ WT="$ROOT/.claude/worktrees/$NAME"
 mkdir -p "$STATE"
 # Run from a snapshot: the developer's checkout may switch branches while this job runs.
 SNAP="$STATE/run.$$"
+# Only the scripts: run-copy finds skill texts by the layout around the workflow dir, which must stay
+# a real marketplace clone (or REVIEW_WORKFLOW_DIR, a checkout that is not switched underneath).
 mkdir -p "$SNAP" && cp -R "$BIN" "$SNAP/bin" && BIN="$SNAP/bin"
-if [ -n "${REVIEW_WORKFLOW_DIR:-}" ]; then
-  cp -R "$REVIEW_WORKFLOW_DIR" "$SNAP/review-workflow" && cp -R "$REVIEW_WORKFLOW_DIR/../review" "$SNAP/review" 2>/dev/null
-  REVIEW_WORKFLOW_DIR="$SNAP/review-workflow"
-fi
 
 cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$CONFIG" "$1" "$2"; }
 say() { echo "$(date '+%F %T') $*"; }
