@@ -1,7 +1,7 @@
 {
   "name": "git",
   "description": "Personal Git workflow skills \u2014 atomic commit splitting, and a hook that keeps a session from switching branches in a checkout another live Claude session is using.",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "keywords": [
     "git",
     "commit",
