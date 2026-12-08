@@ -110,7 +110,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Reviewer id. Eight ship built in: craft, architecture, tests, docs, security are enabled by default; skill, leak and security-scan are for repositories that publish skills and must be enabled deliberately; others are appended."
+          "description": "Reviewer id. Nine ship built in: craft, architecture, tests, docs, security are enabled by default, and correctness is on in the starter config; skill, leak and security-scan are for repositories that publish skills and must be enabled deliberately; others are appended."
         },
         "enabled": {
           "type": "boolean"
@@ -120,6 +120,16 @@
           "minimum": 0,
           "maximum": 10,
           "description": "Ignored since RMA-16: a lens fails by the severity of its grounded findings (see `blockAt`). Kept so existing configs stay valid."
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "sonnet",
+          "description": "Model tier this lens is dispatched on; any other value falls back to sonnet."
         },
         "samples": {
           "type": "integer",
