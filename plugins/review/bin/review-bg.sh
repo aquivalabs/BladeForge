@@ -20,7 +20,8 @@ STATE="$COMMON/review"
 SAFE=${BRANCH//\//-}
 LOCK="$STATE/$SAFE.lock"
 QUEUE="$STATE/.machine.lock"
-NAME="review-$SAFE-${SHA:0:7}"
+# Claude Code caps a worktree name at 64 characters: 7 + 48 + 1 + 7. The SHA keeps it unique per head.
+NAME="review-${SAFE:0:48}-${SHA:0:7}"
 WT="$ROOT/.claude/worktrees/$NAME"
 mkdir -p "$STATE"
 # Run from a snapshot: the developer's checkout may switch branches while this job runs.
@@ -144,7 +145,8 @@ for ignored in .claude/worktrees/ .review/tmp/; do
     mkdir -p "$COMMON/info" && echo "$ignored" >> "$COMMON/info/exclude"
   fi
 done
-(cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 "${ISOLATION[@]}" --allowedTools "" < /dev/null >/dev/null 2>&1) || true
+# Its errors go to the log: "no worktree" alone hid a name over Claude Code's 64-character limit.
+(cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 "${ISOLATION[@]}" --allowedTools "" < /dev/null >/dev/null) || true
 [ -d "$WT" ] || stop "review not started: no worktree"
 cd "$WT" || exit 1
 git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || stop "review not started: cannot check out ${SHA:0:7}"
