@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>machine-health · Skill Marketplace</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="machine-health — BladeForge">
+<meta property="og:description" content="Tells you and Claude, at session start, what is slowing the machine: orphaned agent and test processes, sustained memory pressure and swap growth, low disk, a runaway fseventsd. Each finding comes with one suggested step that Claude offers and runs only on your yes; the plugin itself executes nothing. Ships a status-line command your own status-line script can call. macOS first; Linux and Windows builds are silent until measured.">
+<meta property="og:url" content="https://aquivalabs.github.io/BladeForge/skill/machine-health.html">
+<meta name="description" content="Tells you and Claude, at session start, what is slowing the machine: orphaned agent and test processes, sustained memory pressure and swap growth, low disk, a runaway fseventsd. Each finding comes with one suggested step that Claude offers and runs only on your yes; the plugin itself executes nothing. Ships a status-line command your own status-line script can call. macOS first; Linux and Windows builds are silent until measured.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../assets/base.css?v=c083849270">
+</head><body>
+<canvas id="dots" aria-hidden="true"></canvas>
+<div class="page" style="--dc:var(--dc-machine-health)">
+  <a class="back" href="../index.html">← all skills</a>
+  <header class="p-head">
+    <div class="p-badge">machine-health</div>
+    <h1 class="p-id">machine-health <span class="p-ver">v0.1.1</span></h1>
+    <p class="p-purpose">Tells you and Claude, at session start, what is slowing the machine: orphaned agent and test processes, sustained memory pressure and swap growth, low disk, a runaway fseventsd. Each finding comes with one suggested step that Claude offers and runs only on your yes; the plugin itself executes nothing. Ships a status-line command your own status-line script can call. macOS first; Linux and Windows builds are silent until measured.</p>
+    <div class="p-install"><b>install</b> <code>/plugin install machine-health@bladeforge</code></div>
+    <div class="srcrow"><a class="srclink" href="https://github.com/aquivalabs/BladeForge/tree/main/plugins/machine-health" target="_blank" rel="noopener">↗ source on GitHub</a></div>
+  </header>
+  <div class="p-body">
+    
+    
+    <section class="p-sec"><h3>run it</h3><div class="when" style="margin-bottom:.5rem"><code>/machine-health:install</code><br>Install the machine-health binary pinned in bin.lock.json, checking its SHA-256</div><div class="when" style="margin-bottom:.5rem"><code>/machine-health:update</code><br>Update the machine-health binary to the version pinned in the current plugin&#x27;s bin.lock.json</div><div class="when">A command runs only when you type it; Claude never picks it on its own, so it has no trigger to measure.</div></section>
+    <section class="p-sec"><h3>ships as</h3><div class="kv"><span class="lab">kind</span><code>commands + hooks</code></div></section>
+    <section class="p-sec"><h3>what’s inside</h3><div class="tree"><div class="f"><span><span class="lead"></span>bin.lock.json</span><span class="sz">271 B</span></div><div class="f"><span><span class="lead">bin/</span>install.sh</span><span class="sz">1.7 KB</span></div><div class="f"><span><span class="lead">bin/</span>paths.sh</span><span class="sz">1.2 KB</span></div><div class="f"><span><span class="lead">commands/</span>install.md</span><span class="sz">422 B</span></div><div class="f"><span><span class="lead">commands/</span>update.md</span><span class="sz">243 B</span></div><div class="f"><span><span class="lead">hooks/</span>hooks.json</span><span class="sz">292 B</span></div><div class="f"><span><span class="lead">hooks/</span>session-start.sh</span><span class="sz">943 B</span></div><div class="f"><span><span class="lead">scanner/</span>detect.go</span><span class="sz">6.7 KB</span></div><div class="f"><span><span class="lead">scanner/</span>detect_test.go</span><span class="sz">4.0 KB</span></div><div class="f"><span><span class="lead">scanner/</span>go.mod</span><span class="sz">183 B</span></div><div class="f"><span><span class="lead">scanner/</span>go.sum</span><span class="sz">330 B</span></div><div class="f"><span><span class="lead">scanner/</span>machine_darwin.go</span><span class="sz">4.4 KB</span></div><div class="f"><span><span class="lead">scanner/</span>machine_other.go</span><span class="sz">358 B</span></div><div class="f"><span><span class="lead">scanner/</span>main.go</span><span class="sz">2.2 KB</span></div><div class="f"><span><span class="lead">scanner/</span>render.go</span><span class="sz">2.6 KB</span></div><div class="f"><span><span class="lead">scanner/</span>render_test.go</span><span class="sz">644 B</span></div><div class="f"><span><span class="lead">scanner/</span>ring.go</span><span class="sz">1.8 KB</span></div><div class="f"><span><span class="lead">scanner/</span>tools.go</span><span class="sz">3.0 KB</span></div><div class="f"><span><span class="lead">scanner/</span>tools_test.go</span><span class="sz">2.3 KB</span></div></div></section>
+  </div>
+</div>
+<script src="../assets/dots.js?v=c083849270"></script>
+</body></html>
