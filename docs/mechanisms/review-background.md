@@ -22,6 +22,8 @@ it. Merge needs the attestation it writes. Plan and decisions: [docs/plans/revie
 
 ## Rules
 
+- **The job does not read the developer's checkout after it starts.** It copies its own scripts (and `REVIEW_WORKFLOW_DIR`, when set) into `<git-common-dir>/review/run.<pid>/` and reads `.claude/review.config.json` from the worktree of the commit it reviews. A second dogfood run failed when another session switched the checkout's branch mid-job and the guard script vanished; it failed closed, as designed.
+
 - **Tests: affected only here, the full suite in CI.** A check or gate in `review.config.json` runs with `REVIEW_CHANGED_FILES` (a file listing the changed paths) and `REVIEW_BASE`, and should run only the tests the change touches, e.g. `vitest related $(cat "$REVIEW_CHANGED_FILES")`. The whole suite is the repository's own required CI check; the review never runs it on the developer's machine.
 
 - **Verdict** (`verdict: "severity"` in `.claude/review.config.json`): a lens fails only on a blocker or major that has a `file:line` and evidence; one without them is demoted to minor. `blocking: false` makes a lens advisory. `blockAt` sets the lowest severity that fails a lens (default `major`); `leak` and `security-scan` use `minor`, so every finding of theirs blocks and goes to the fixer, as their score thresholds of 9 did before. Minors never fail a run.

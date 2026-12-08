@@ -83,15 +83,20 @@ Two rules, both load-bearing:
 Read the top-level `gates` array straight from `.claude/review.config.json` — `review-info` normalizes
 the config and does not surface `gates` yet, so take it from the file, not from the `config` object
 review-info returned. Its shape: `[{ "name": "...", "command": "..." }]`. A gate is the
-opposite of a `check`: it is an **external oracle** — the repo's own `eval-gate`, a typecheck, the test
-suite, a mutation run — whose nonzero exit **REFUSES the attestation outright**, exactly like the secret
+opposite of a `check`: it is an **external oracle** — the repo's own `eval-gate`, a typecheck, the tests
+the change touches, a mutation run — whose nonzero exit **REFUSES the attestation outright**, exactly like the secret
 scan, regardless of how green every lens is. This is the layer that stops the review gate from
 attesting a diff the deterministic pre-push / CI gate then rejects: the review runs the SAME oracle the
 push runs, so the two can no longer disagree.
 
-For each gate, run its command once, over the SAME change set (the pre-push gate's own scope — a full
-`bash scripts/eval-gate.sh`, not a `--changed` subset), capturing the exit code and the LAST 60 lines of
-combined output. Build `gateResults = [{name, command, exitCode, output}]` and pass it in step 3. No
+For each gate, run its command once, over the SAME change set, capturing the exit code and the LAST 60
+lines of combined output. Run every check and gate with `REVIEW_CHANGED_FILES` (a file listing the
+changed paths) and `REVIEW_BASE` in its environment, as `plugins/review/bin/review-prepare.mjs` does.
+
+**Tests: only what the change touches.** A gate or check that runs tests runs the affected ones
+(e.g. `vitest related $(cat "$REVIEW_CHANGED_FILES")`), never the whole suite. The whole suite is the
+repository's own required CI check; the review waits for it there and never re-runs it locally
+(RMA-16). A gate whose own scope is already the change, like `eval-gate`, runs as it is. Build `gateResults = [{name, command, exitCode, output}]` and pass it in step 3. No
 `gates` in the config → pass `gateResults: null` and skip this step. A gate that fails BLOCKS on every
 round, including the final full round — never attest over a red gate.
 

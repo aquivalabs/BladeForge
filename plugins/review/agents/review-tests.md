@@ -53,6 +53,10 @@ proving anything.
 
 My `evidence` is which branch is reachable by the suite as written.
 
+I judge by reading the tests, plus the machine facts I am handed: the results of the tests the
+change touches. I never run, or ask for, the whole suite — that is the repository's own required CI
+check, and a red suite there is CI's finding, not mine (RMA-16).
+
 <!-- shared:begin -->
 ## Duty
 

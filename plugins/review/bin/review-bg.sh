@@ -17,8 +17,15 @@ QUEUE="$STATE/.machine.lock"
 NAME="review-$SAFE-${SHA:0:7}"
 WT="$ROOT/.claude/worktrees/$NAME"
 mkdir -p "$STATE"
+# Run from a snapshot: the developer's checkout may switch branches while this job runs.
+SNAP="$STATE/run.$$"
+mkdir -p "$SNAP" && cp -R "$BIN" "$SNAP/bin" && BIN="$SNAP/bin"
+if [ -n "${REVIEW_WORKFLOW_DIR:-}" ]; then
+  cp -R "$REVIEW_WORKFLOW_DIR" "$SNAP/review-workflow" && cp -R "$REVIEW_WORKFLOW_DIR/../review" "$SNAP/review" 2>/dev/null
+  REVIEW_WORKFLOW_DIR="$SNAP/review-workflow"
+fi
 
-cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$ROOT/.claude/review.config.json" "$1" "$2"; }
+cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$CONFIG" "$1" "$2"; }
 say() { echo "$(date '+%F %T') $*"; }
 notify() {
   say "NOTIFY: $1"
@@ -46,6 +53,7 @@ cleanup() {
   fi
   if [ -f "$LOCK" ] && [ "$(cut -d' ' -f1 < "$LOCK")" = "$$" ]; then rm -f "$LOCK"; fi
   rmdir "$QUEUE" 2>/dev/null || true
+  rm -rf "$SNAP"
 }
 trap cleanup EXIT
 trap 'say "stopped by a newer push"; exit 0' TERM
@@ -61,12 +69,7 @@ if [ -z "$landed" ]; then notify "review not started: the push of ${SHA:0:7} did
 # One job at a time on this machine.
 until mkdir "$QUEUE" 2>/dev/null; do sleep 10; done
 
-BUDGET=$(cfg budget.perRunUsd 5)
-MAX_LINES=$(cfg fixer.maxLinesPerFinding 40)
-PROTECTED=()
-while IFS= read -r path; do [ -n "$path" ] && PROTECTED+=("$path"); done < <(cfg fixer.protectedPaths "")
 START=$(date +%s)
-LIMIT=$(( $(cfg budget.jobMinutes 60) * 60 ))
 
 # The built-in worktree, moved onto the pushed head.
 (cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 --allowedTools "" < /dev/null >/dev/null 2>&1) || true
@@ -74,6 +77,13 @@ if [ ! -d "$WT" ]; then notify "review not started: no worktree"; exit 1; fi
 cd "$WT" || exit 1
 git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || { notify "review not started: cannot check out ${SHA:0:7}"; exit 1; }
 git fetch -q "$REMOTE" main
+# The reviewed commit's own config, not the developer's checkout.
+CONFIG="$WT/.claude/review.config.json"
+BUDGET=$(cfg budget.perRunUsd 5)
+MAX_LINES=$(cfg fixer.maxLinesPerFinding 40)
+PROTECTED=()
+while IFS= read -r path; do [ -n "$path" ] && PROTECTED+=("$path"); done < <(cfg fixer.protectedPaths "")
+LIMIT=$(( $(cfg budget.jobMinutes 60) * 60 ))
 
 LENS_TOOLS=(Workflow "Read(./**)" "Grep(./**)" "Glob(./**)" Skill "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)")
 run=1
