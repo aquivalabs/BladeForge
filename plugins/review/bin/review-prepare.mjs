@@ -40,23 +40,32 @@ export function findWorkflowDir(root = process.cwd(), home = homedir()) {
 
 /** review-info's config, with every per-lens key the workflow judges by taken back from the project's
  * file: a harness that dropped an unknown key would otherwise quietly put a safety lens back on major. */
-export function mergeConfig(info, raw) {
+export function mergeConfig(info, raw, hasContract = () => true) {
   const rawAgents = new Map((raw.agents || []).map((agent) => [agent.name, agent]));
-  return {
-    ...info,
-    agents: (info.agents || []).map((agent) => {
-      const own = rawAgents.get(agent.name) || {};
-      return {
-        ...agent,
-        blocking: own.blocking ?? agent.blocking,
-        checks: own.checks ?? agent.checks,
-        blockAt: own.blockAt ?? agent.blockAt,
-        samples: own.samples ?? agent.samples,
-        model: own.model ?? agent.model,
-      };
-    }),
-  };
+  const agents = (info.agents || []).map((agent) => {
+    const own = rawAgents.get(agent.name) || {};
+    return {
+      ...agent,
+      blocking: own.blocking ?? agent.blocking,
+      checks: own.checks ?? agent.checks,
+      blockAt: own.blockAt ?? agent.blockAt,
+      samples: own.samples ?? agent.samples,
+      model: own.model ?? agent.model,
+    };
+  });
+  // Lenses on by default that the pinned harness does not know yet: every project gets them on its next
+  // review, with no config edit, and turns one off with { "name": ..., "enabled": false }. Only once the
+  // reviewer's clone holds the lens's contract: a stale clone would dispatch a lens with no instructions.
+  for (const lens of BUILT_IN_LENSES) {
+    if (!agents.some((agent) => agent.name === lens.name) && hasContract(lens.name)) {
+      agents.push({ ...lens, ...rawAgents.get(lens.name) });
+    }
+  }
+  return { ...info, agents };
 }
+
+/** RMA-511: the correctness lens walks each changed method; it runs on opus. */
+export const BUILT_IN_LENSES = [{ name: 'correctness', enabled: true, model: 'opus', skills: [], rules: [], pairedDocs: [] }];
 
 /** "The reviewer is main's copy" holds only while the local marketplace clone is current: fetch it and
  * fast-forward a clean clone on main, as /plugin marketplace update would. A clone that cannot be
@@ -121,7 +130,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
   const rawConfigPath = resolve('.claude', 'review.config.json');
   const raw = JSON.parse(readFileSync(rawConfigPath, 'utf8'));
-  const config = mergeConfig(info.config, raw);
+  const config = mergeConfig(info.config, raw, (name) => existsSync(join(agentsSource, `review-${name}.md`)));
   const machineFacts = {};
   for (const agent of config.agents.filter((entry) => entry.enabled !== false && (entry.checks || []).length)) {
     machineFacts[agent.name] = agent.checks.map((check) => ({ ...check, ...run(check.command, scope) }));

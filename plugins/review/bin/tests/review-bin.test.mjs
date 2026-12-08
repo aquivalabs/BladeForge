@@ -2,7 +2,7 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { findWorkflowDir, mergeConfig } from '../review-prepare.mjs';
+import { BUILT_IN_LENSES, findWorkflowDir, mergeConfig } from '../review-prepare.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -98,7 +98,27 @@ check(
     { agents: [{ name: 'leak', threshold: 9 }] },
     { agents: [{ name: 'leak', blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }] }
   ),
-  { agents: [{ name: 'leak', threshold: 9, blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }] }
+  { agents: [{ name: 'leak', threshold: 9, blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }, ...BUILT_IN_LENSES] }
+);
+check(
+  'merge adds correctness to a project that never listed it',
+  mergeConfig({ agents: [{ name: 'docs' }] }, { agents: [] }).agents.map((agent) => `${agent.name}:${agent.enabled}:${agent.model}`),
+  ['docs:undefined:undefined', 'correctness:true:opus']
+);
+check(
+  'merge adds no built-in lens whose contract the reviewer clone lacks',
+  mergeConfig({ agents: [{ name: 'docs' }] }, { agents: [] }, () => false).agents.map((agent) => agent.name),
+  ['docs']
+);
+check(
+  'merge keeps a project that turned correctness off',
+  mergeConfig({ agents: [{ name: 'correctness', enabled: false }] }, { agents: [{ name: 'correctness', enabled: false }] }).agents.map((agent) => agent.enabled),
+  [false]
+);
+check(
+  'merge: an off switch the harness dropped still wins',
+  mergeConfig({ agents: [] }, { agents: [{ name: 'correctness', enabled: false }] }).agents.map((agent) => `${agent.name}:${agent.enabled}`),
+  ['correctness:false']
 );
 
 const raised = (key, severity, blocking = severity !== 'minor') => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });

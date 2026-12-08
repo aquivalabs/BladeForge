@@ -15,7 +15,7 @@ location, the higher severity kept where two meet.
 Every lens is dispatched with its model stated, never inherited from the session: the tier its config
 entry names in `model` (`opus`, `sonnet` or `haiku`), and `sonnet` when it names none or anything
 else. The `correctness` lens, which walks each changed method through every state it can reach, is
-the one the starter config puts on `opus` (RMA-511).
+on by default in every project, on `opus`: `review-prepare.mjs` adds it to any config that does not name it (RMA-511).
 
 There is no skill here, no metadata sidecar, and no agent of its own — nothing the marketplace
 catalog reads, so this plugin does not appear in it. `plugins/plan-gate/` is the existing example of

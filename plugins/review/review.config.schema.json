@@ -110,7 +110,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Reviewer id. Nine ship built in: craft, architecture, tests, docs, security are enabled by default, and correctness is on in the starter config; skill, leak and security-scan are for repositories that publish skills and must be enabled deliberately; others are appended."
+          "description": "Reviewer id. Nine ship built in: craft, architecture, tests, docs, security are enabled by default, and correctness (on opus) is added by review-prepare to any config that does not name it; skill, leak and security-scan are for repositories that publish skills and must be enabled deliberately; others are appended."
         },
         "enabled": {
           "type": "boolean"
