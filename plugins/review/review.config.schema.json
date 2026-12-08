@@ -46,6 +46,11 @@
       ],
       "description": "When a push starts the background review (RMA-16): `pr` (default) when the branch has an open PR, `push` on every branch push, `manual` never."
     },
+    "skipBranches": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Branch name globs a push never starts a background review for, e.g. `release/*` (RMA-516). The repository's default branch, `main` and `master` are always skipped; nothing else is unless named here."
+    },
     "budget": {
       "type": "object",
       "additionalProperties": false,
