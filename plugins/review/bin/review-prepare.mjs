@@ -52,6 +52,7 @@ export function mergeConfig(info, raw) {
         checks: own.checks ?? agent.checks,
         blockAt: own.blockAt ?? agent.blockAt,
         samples: own.samples ?? agent.samples,
+        model: own.model ?? agent.model,
       };
     }),
   };

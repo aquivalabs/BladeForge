@@ -93,12 +93,12 @@ check(
 );
 
 check(
-  'merge takes blocking, checks, blockAt and samples back from the file',
+  'merge takes blocking, checks, blockAt, samples and model back from the file',
   mergeConfig(
     { agents: [{ name: 'leak', threshold: 9 }] },
-    { agents: [{ name: 'leak', blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2 }] }
+    { agents: [{ name: 'leak', blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }] }
   ),
-  { agents: [{ name: 'leak', threshold: 9, blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2 }] }
+  { agents: [{ name: 'leak', threshold: 9, blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2, model: 'opus' }] }
 );
 
 const raised = (key, severity, blocking = severity !== 'minor') => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });
