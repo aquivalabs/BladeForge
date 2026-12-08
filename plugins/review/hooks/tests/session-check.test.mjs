@@ -2,7 +2,7 @@
 // Tests for the review plugin's SessionStart check (RMA-514): which projects get a line, which stay silent.
 // Run: node plugins/review/hooks/tests/session-check.test.mjs
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +37,14 @@ const ghDir = (state) => {
   if (state !== 'absent') writeFileSync(join(dir, 'gh'), `#!/bin/sh\nexit ${state === 'in' ? 0 : 1}\n`, { mode: 0o755 });
   return dir;
 };
+// Only the tools the check needs, by link: a system gh (Ubuntu keeps one in /usr/bin) must not leak in.
+const tools = mkdtempSync(join(tmpdir(), 'tools-'));
+for (const name of ['bash', 'git', 'grep']) {
+  symlinkSync(execFileSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(), join(tools, name));
+}
+symlinkSync(process.execPath, join(tools, 'node'));
 const say = (root, gh = 'in') => {
-  const PATH = `${ghDir(gh)}:/usr/bin:/bin:${process.execPath.replace(/\/node$/, '')}`;
+  const PATH = `${ghDir(gh)}:${tools}`;
   const out = execFileSync('bash', [script], { encoding: 'utf8', env: { PATH, CLAUDE_PROJECT_DIR: root } }).trim();
   return out ? JSON.parse(out).systemMessage.split('\n').filter(Boolean).map((line) => line.split(';')[0].split(',')[0]) : [];
 };
