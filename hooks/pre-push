@@ -10,5 +10,5 @@ ROOT="$(git rev-parse --show-toplevel)"
 REFS="$(cat)"
 
 printf '%s\n' "$REFS" | bash "$ROOT/scripts/eval-gate.sh"
-npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only
+node "$ROOT/plugins/review/bin/harness.mjs" gate --secrets-only
 printf '%s\n' "$REFS" | bash "$ROOT/plugins/review/bin/review-push.sh" "$1"

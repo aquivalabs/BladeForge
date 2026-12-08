@@ -233,7 +233,7 @@ while :; do
         const per = {}; for (const a of r.perAgent) per[a.name] = { score: a.score, verdict: a.verdict };
         console.log(JSON.stringify(per));
       ' > .review/tmp/per.json
-      npx -y -p bladeforge-review-harness@0.3.2 review-attest "$(cat .review/tmp/per.json)" >/dev/null
+      node "$BIN/harness.mjs" attest "$(cat .review/tmp/per.json)" >/dev/null
       if [ "$DELIVERY" = local ]; then
         # Uncommitted, in the checkout that pushed: the local gate reads it there, and it goes nowhere else.
         mkdir -p "$PUSHER/.review/attestations" && cp .review/attestations/*.json "$PUSHER/.review/attestations/"

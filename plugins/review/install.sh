@@ -39,7 +39,7 @@ else
   # The hook git actually runs: core.hooksPath respected, husky included.
   hook=$(git -C "$TARGET" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null || echo "$TARGET/.git/hooks/pre-push")
   [ -f "$TARGET/.husky/pre-push" ] && hook="$TARGET/.husky/pre-push"
-  lines="npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only
+  lines="node \"$CLONE/bin/harness.mjs\" gate --secrets-only
 bash \"$CLONE/bin/review-push.sh\" \"\$1\""
   if [ -f "$hook" ] && grep -q 'review-push.sh' "$hook"; then
     :

@@ -15,7 +15,7 @@ for hook in "$ROOT/.husky/pre-push" "$active"; do
   [ -n "$hook" ] && [ -f "$hook" ] || continue
   grep -q 'review-gate' "$hook" && ! grep -q 'review-push.sh' "$hook" || continue
   # The project's hook is its own (RMA-517): say what to change, change nothing.
-  problems+=("the pre-push hook $hook still blocks every push until a manual /review; for the background review, replace its review-gate line with: npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only && bash ~/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh \"\$1\" (install.sh prints the same)")
+  problems+=("the pre-push hook $hook still blocks every push until a manual /review; for the background review, replace its review-gate line with: node ~/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/harness.mjs gate --secrets-only && bash ~/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh \"\$1\" (install.sh prints the same)")
   break
 done
 if ! command -v gh >/dev/null 2>&1; then
