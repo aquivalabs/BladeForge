@@ -11,7 +11,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
@@ -63,15 +63,17 @@ export function mergeConfig(info, raw, hasContract = () => true) {
   return { ...info, agents };
 }
 
-/** The commands a review runs unattended — lens `checks` and repo `gates` — come from the base's config,
- * which review already accepted, never from the branch under review: a branch could otherwise make the
- * job run anything on the machine that pushed it. A changed check takes effect from the next PR on. Only
- * when the base has no config yet (first adoption) do the branch's own commands run. */
+/** What a review runs or obeys unattended — lens `checks`, repo `gates`, and the project's own lens
+ * contracts (`lensDirs`) — comes from the base's config, which review already accepted, never from the
+ * branch under review: a branch could otherwise run anything on the pushing machine, or pick the
+ * contracts that judge it. A change takes effect from the next PR on. Only when the base has no config
+ * (first adoption, or a config kept out of git) does the project's own file decide. */
 export function trustedCommands(baseRaw, raw) {
   const source = baseRaw || raw;
   return {
     checks: new Map((source.agents || []).map((agent) => [agent.name, agent.checks || []])),
     gates: source.gates || [],
+    lensDirs: source.lensDirs || [],
   };
 }
 
@@ -82,6 +84,12 @@ export function copyProjectLenses(dirs, mainRoot, agentsDir) {
   const names = [];
   for (const dir of dirs || []) {
     const from = resolve(mainRoot, dir);
+    // Inside the main checkout only: no absolute path, no climbing out with ../.
+    const inside = relative(mainRoot, from);
+    if (isAbsolute(dir) || inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
+      console.error(`review-prepare: WARNING — lens dir ${dir} is outside the checkout; skipped`);
+      continue;
+    }
     if (!existsSync(from)) {
       console.error(`review-prepare: WARNING — lens dir ${dir} not found at ${from}`);
       continue;
@@ -178,7 +186,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const agentsDir = join(tmp, 'agents');
   cpSync(agentsSource, agentsDir, { recursive: true });
   const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
-  for (const name of copyProjectLenses(raw.lensDirs, mainRoot, agentsDir)) console.error(`review-prepare: project lens ${name}`);
+  for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir)) console.error(`review-prepare: project lens ${name}`);
   const args = {
     base: info.base,
     hash: info.hash,
