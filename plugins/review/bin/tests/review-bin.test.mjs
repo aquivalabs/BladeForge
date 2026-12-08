@@ -2,7 +2,7 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { mergeConfig } from '../review-prepare.mjs';
+import { findWorkflowDir, mergeConfig } from '../review-prepare.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -47,33 +47,43 @@ check('record: a blocking finding is fail', verdictOf({ attest: false, perAgent:
 check('record: no attest and no blocking finding is stuck', verdictOf({ attest: false, perAgent: [lens([{ severity: 'minor', where: 'a.js:3', problem: 'p' }])] }), 'stuck');
 check('record: no perAgent is broken', verdictOf({ attest: false }), 'broken');
 
-// The fixer guard with the wrapper's own journal already dirty before the fixer runs (fixture S3).
+// The fixer guard: the wrapper commits its .review/ journal first (fixture S3 failed without that), so
+// every dirty file is the fixer's edit.
 const guard = fileURLToPath(new URL('../fixer-guard.sh', import.meta.url));
 const guardRepo = () => {
   const cwd = mkdtempSync(join(tmpdir(), 'guard-'));
   const sh = (command) => execFileSync('bash', ['-c', command], { cwd, encoding: 'utf8' });
-  sh('git init -q && git config user.email t@example.com && git config user.name t && printf "a\\n" > a.js && git add -A && git commit -qm init');
-  sh('mkdir -p .review/lens-stats && printf "{}\\n" > .review/lens-stats/h.jsonl');
-  const outside = mkdtempSync(join(tmpdir(), 'guard-state-'));
-  writeFileSync(join(outside, 'findings.json'), JSON.stringify([{ key: 'security:a.js', where: 'a.js:1' }]));
-  sh(`git status --porcelain --untracked-files=all | sed -E "s/^.. //" | while read f; do echo "$f $(git hash-object -- "$f")"; done > "${join(outside, 'baseline')}"`);
-  return { cwd, sh, outside };
+  sh('git init -q && git config user.email t@example.com && git config user.name t && printf "a\\n" > a.js');
+  sh('mkdir -p .review/lens-stats && printf "{}\\n" > .review/lens-stats/h.jsonl && git add -A && git commit -qm journal');
+  const findings = join(mkdtempSync(join(tmpdir(), 'guard-state-')), 'findings.json');
+  writeFileSync(findings, JSON.stringify([{ key: 'security:a.js', where: 'a.js:1' }]));
+  return { cwd, sh, findings };
 };
-const guardSays = ({ cwd, outside }) => {
+const guardSays = ({ cwd, findings }) => {
   try {
-    const env = { ...process.env, FIXER_BASELINE: join(outside, 'baseline') };
-    return execFileSync('bash', [guard, join(outside, 'findings.json'), '40'], { cwd, encoding: 'utf8', env }).trim().split(' — ')[0];
+    return execFileSync('bash', [guard, findings, '40'], { cwd, encoding: 'utf8' }).trim().split(' — ')[0];
   } catch (error) {
     return String(error.stdout).trim().split(' — ')[0];
   }
 };
 {
   const repo = guardRepo();
+  check('guard: a clean tree is no edits', guardSays(repo), 'fixer-guard: no edits');
   repo.sh('printf "b\\n" > a.js');
-  check('guard: a fix to a named file passes beside an unchanged journal', guardSays(repo), 'fixer-guard: ok');
+  check('guard: a fix to a named file passes', guardSays(repo), 'fixer-guard: ok');
   repo.sh('printf "{}\\n{}\\n" > .review/lens-stats/h.jsonl');
   check('guard: a journal the fixer changed is refused', guardSays(repo), 'fixer-guard: refused');
 }
+
+// The reviewer's marketplace name comes from the reviewed branch's settings: only a plain name is used.
+const reviewerFor = (pluginKey) => {
+  const root = mkdtempSync(join(tmpdir(), 'settings-'));
+  mkdirSync(join(root, '.claude'));
+  writeFileSync(join(root, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { [pluginKey]: true } }));
+  return findWorkflowDir(root, '/home/dev');
+};
+check('reviewer: a plain marketplace name is used', reviewerFor('review@acme-tools'), '/home/dev/.claude/plugins/marketplaces/acme-tools/plugins/review-workflow');
+check('reviewer: a name climbing out falls back to bladeforge', reviewerFor('review@../../tmp/mine'), '/home/dev/.claude/plugins/marketplaces/bladeforge/plugins/review-workflow');
 
 const at = 't';
 check(
@@ -83,9 +93,12 @@ check(
 );
 
 check(
-  'merge takes verdict, blocking and checks back from the file',
-  mergeConfig({ agents: [{ name: 'docs', threshold: 8 }] }, { verdict: 'severity', agents: [{ name: 'docs', blocking: false, checks: [{ name: 'c' }] }] }),
-  { agents: [{ name: 'docs', threshold: 8, blocking: false, checks: [{ name: 'c' }] }], verdict: 'severity' }
+  'merge takes blocking, checks, blockAt and samples back from the file',
+  mergeConfig(
+    { agents: [{ name: 'leak', threshold: 9 }] },
+    { agents: [{ name: 'leak', blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2 }] }
+  ),
+  { agents: [{ name: 'leak', threshold: 9, blocking: false, checks: [{ name: 'c' }], blockAt: 'minor', samples: 2 }] }
 );
 
 const raised = (key, severity, blocking = severity !== 'minor') => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });

@@ -54,11 +54,35 @@ notify() {
     "$1" "review: $BRANCH" >/dev/null 2>&1 ||
     notify-send "review: $BRANCH" "$1" >/dev/null 2>&1 || true
 }
+# Every stop but a pass: notify, and with a findings file also leave it on the PR for the maintainer.
+stop() {
+  if [ -n "${2:-}" ] && [ -s "$2" ]; then
+    gh pr comment "$BRANCH" --body-file "$2" >/dev/null 2>&1
+    gh pr edit "$BRANCH" --add-label needs-maintainer >/dev/null 2>&1
+  fi
+  notify "$1"
+  exit 1
+}
+# Back to HEAD: what a check wrote, or a refused fixer edit. .review/tmp/ is ignored, so it stays.
+reset_tree() { git checkout -q -- . && git clean -qfd; }
+# This run's .review/ records, committed: the next fix round starts on a clean tree.
+commit_review() { git add -A .review/ && git commit -q -m "$1" || true; }
+# Pushes only when the remote branch is still an ancestor of HEAD; otherwise a newer job owns it.
+push_checked() {
+  local remote_head
+  remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
+  if ! git merge-base --is-ancestor "$remote_head" HEAD 2>/dev/null; then
+    say "the branch moved on the remote; leaving it to the newer job"
+    exit 0
+  fi
+  REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH"
+}
 
 # One job per branch: a newer push stops the older job.
 if [ -f "$LOCK" ]; then
   read -r OLD_PID _ < "$LOCK" || true
-  if [ -n "${OLD_PID:-}" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+  # Only a live review job: a lock left by a crash may name a PID the system has since reused.
+  if [ -n "${OLD_PID:-}" ] && ps -p "$OLD_PID" -o command= 2>/dev/null | grep -q 'review-bg\.sh'; then
     pkill -TERM -P "$OLD_PID" 2>/dev/null || true
     kill -TERM "$OLD_PID" 2>/dev/null || true
   fi
@@ -85,7 +109,15 @@ for _ in $(seq 1 120); do
   if [ "$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)" = "$SHA" ]; then landed=1; break; fi
   sleep 5
 done
-if [ -z "$landed" ]; then notify "review not started: the push of ${SHA:0:7} did not land"; exit 1; fi
+[ -n "$landed" ] || stop "review not started: the push of ${SHA:0:7} did not land"
+
+# Trigger "pr" (the default): only a branch with an open PR, draft included. Checked here, not in the
+# pre-push hook, so the push never waits on the network.
+trigger=$(git show "$SHA:.claude/review.config.json" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).trigger||"pr")}catch{console.log("pr")}})')
+if [ "$trigger" = "pr" ] && ! gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN; then
+  say "no open PR for $BRANCH; nothing to review"
+  exit 0
+fi
 
 # One job at a time on this machine. A queue whose holder died (crash, reboot, SIGKILL) is taken over.
 until mkdir "$QUEUE" 2>/dev/null; do
@@ -98,16 +130,16 @@ echo $$ > "$QUEUE/pid"
 START=$(date +%s)
 
 # The built-in worktree lives inside the checkout, and the run's scratch inside the worktree: keep both
-# out of every `git add -A` (the developer's, and this job's own .review/ commits) where .gitignore does not.
+# out of every `git add -A` (the developer's, and this job's own) where .gitignore does not.
 for ignored in .claude/worktrees/ .review/tmp/; do
   if ! git -C "$ROOT" check-ignore -q "${ignored}x"; then
     mkdir -p "$COMMON/info" && echo "$ignored" >> "$COMMON/info/exclude"
   fi
 done
 (cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 "${ISOLATION[@]}" --allowedTools "" < /dev/null >/dev/null 2>&1) || true
-if [ ! -d "$WT" ]; then notify "review not started: no worktree"; exit 1; fi
+[ -d "$WT" ] || stop "review not started: no worktree"
 cd "$WT" || exit 1
-git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || { notify "review not started: cannot check out ${SHA:0:7}"; exit 1; }
+git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || stop "review not started: cannot check out ${SHA:0:7}"
 # A worktree left by a crashed job for the same head may hold its last run's findings.
 rm -rf .review/tmp
 git fetch -q "$REMOTE" main
@@ -122,13 +154,15 @@ LIMIT=$(( $(cfg budget.jobMinutes 60) * 60 ))
 LENS_TOOLS=(Workflow "Read(./**)" "Grep(./**)" "Glob(./**)" Skill "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)")
 run=1
 while :; do
-  if [ $(( $(date +%s) - START )) -gt "$LIMIT" ]; then notify "review stopped: over the time limit"; exit 1; fi
+  [ $(( $(date +%s) - START )) -le "$LIMIT" ] || stop "review stopped: over the time limit"
   say "review run $run on $(git rev-parse --short HEAD)"
   prep=$(node "$BIN/review-prepare.mjs") || {
     code=$?
-    [ "$code" = 3 ] && notify "review stopped: the secret scan found a secret" || notify "review stopped: inputs failed (exit $code)"
-    exit 1
+    [ "$code" = 3 ] && stop "review stopped: the secret scan found a secret"
+    stop "review stopped: inputs failed (exit $code)"
   }
+  # A check or gate may write files (a catalog generator does): undo it, or it rides into a fixup commit.
+  reset_tree
   hash=$(node -e 'console.log(JSON.parse(process.argv[1]).hash)' "$prep")
   say "reviewer $(node -e 'console.log(JSON.parse(process.argv[1]).reviewer)' "$prep"), diff ${hash:0:12}"
   bounded claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
@@ -143,66 +177,52 @@ while :; do
   verdict=$(node "$BIN/review-record.mjs" --result .review/tmp/result.json --hash "$hash" --branch "$BRANCH" --run "$run")
 
   case "$verdict" in
-    pass | fail) ;;
-    stuck) notify "needs maintainer: the review failed with no finding the fixer can act on (a red gate or a refused criterion; see the log)"; exit 1 ;;
-    *) notify "review stopped: the review run returned no result"; exit 1 ;;
+    pass)
+      node -e '
+        const r = JSON.parse(require("fs").readFileSync(".review/tmp/result.json", "utf8"));
+        const per = {}; for (const a of r.perAgent) per[a.name] = { score: a.score, verdict: a.verdict };
+        console.log(JSON.stringify(per));
+      ' > .review/tmp/per.json
+      npx -y -p bladeforge-review-harness@0.3.2 review-attest "$(cat .review/tmp/per.json)" >/dev/null
+      commit_review "chore: review attestation"
+      push_checked || stop "review passed, but pushing the attestation failed"
+      [ -s .review/tmp/advice.md ] && gh pr comment "$BRANCH" --body-file .review/tmp/advice.md >/dev/null 2>&1
+      notify "review passed"
+      exit 0
+      ;;
+    fail) commit_review "chore: review journal" ;;
+    stuck)
+      node -e '
+        const r = JSON.parse(require("fs").readFileSync(".review/tmp/result.json", "utf8"));
+        const fence = "`".repeat(3);
+        console.log(`Background review: failed with no finding the fixer can act on. Needs the maintainer.\n\n${fence}text\n${String(r.report || "").slice(0, 60000)}\n${fence}`);
+      ' > .review/tmp/left.md 2>/dev/null
+      stop "needs maintainer: the review failed with no finding the fixer can act on (a red gate or a refused criterion)" .review/tmp/left.md
+      ;;
+    *) stop "review stopped: the review run returned no result" ;;
   esac
 
-  if [ "$verdict" = "pass" ]; then
-    node -e '
-      const r = JSON.parse(require("fs").readFileSync(".review/tmp/result.json", "utf8"));
-      const per = {}; for (const a of r.perAgent) per[a.name] = { score: a.score, verdict: a.verdict };
-      console.log(JSON.stringify(per));
-    ' > .review/tmp/per.json
-    npx -y -p bladeforge-review-harness@0.3.2 review-attest "$(cat .review/tmp/per.json)" >/dev/null
-    git add -A .review/
-    git commit -q -m "chore: review attestation" || true
-  else
-    if [ "$run" -ge 3 ]; then
-      git add -A .review/
-      git commit -q -m "chore: review journal" || true
-    fi
-  fi
-
-  # Everything below pushes: only when the remote still holds what this job last saw.
-  remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
-  if ! git merge-base --is-ancestor "$remote_head" HEAD 2>/dev/null; then say "the branch moved on the remote; leaving it to the newer job"; exit 0; fi
-
-  if [ "$verdict" = "pass" ]; then
-    REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH" || { notify "review passed, but pushing the attestation failed"; exit 1; }
-    [ -s .review/tmp/advice.md ] && gh pr comment "$BRANCH" --body-file .review/tmp/advice.md >/dev/null 2>&1
-    notify "review passed"
-    exit 0
-  fi
-
   if [ "$run" -ge 3 ]; then
-    REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH" || true
+    push_checked || true
     { echo "Background review: still failing after two fix rounds. Needs the maintainer."; echo; cat .review/tmp/problems.md; } > .review/tmp/left.md
-    gh pr comment "$BRANCH" --body-file .review/tmp/left.md >/dev/null 2>&1
-    gh pr edit "$BRANCH" --add-label needs-maintainer >/dev/null 2>&1
-    notify "needs maintainer: still failing after two fix rounds"
-    exit 1
+    stop "needs maintainer: still failing after two fix rounds" .review/tmp/left.md
   fi
 
-  # A fix round.
+  # A fix round, on a clean tree: everything left dirty after it is the fixer's.
   say "fix round $run"
   # The guard's allow-list is a copy outside the worktree: the fixer may write anything inside it.
   cp .review/tmp/findings.json "$SNAP/findings.json"
-  # What is dirty now is this job's own journal, not the fixer's edit: the guard skips it while unchanged.
-  git status --porcelain --untracked-files=all | sed -E 's/^.. //; s/^.* -> //' | grep -v '^\.review/tmp/' |
-    while IFS= read -r file; do echo "$file $(git hash-object -- "$file")"; done > "$SNAP/baseline"
   bounded claude -p "$(cat "$BIN/fixer-prompt.md")" \
     "${ISOLATION[@]}" --permission-mode acceptEdits --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" "Edit(./**)" "Write(./**)" \
     --max-budget-usd "$BUDGET" --output-format json < /dev/null > .review/tmp/fixer.json 2> .review/tmp/fixer.err
   if [ $(( $(date +%s) - START )) -ge "$LIMIT" ]; then
-    git checkout -q -- . && git clean -qfd -e .review
-    notify "review stopped: the fixer ran out of the time limit"
-    exit 1
+    reset_tree
+    stop "review stopped: the fixer ran out of the time limit"
   fi
-  if ! FIXER_BASELINE="$SNAP/baseline" "$BIN/fixer-guard.sh" "$SNAP/findings.json" "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
-    git checkout -q -- . && git clean -qfd -e .review/tmp
-    notify "needs maintainer: the fixer's edits were refused"
-    exit 1
+  if ! "$BIN/fixer-guard.sh" "$SNAP/findings.json" "$MAX_LINES" ${PROTECTED[@]+"${PROTECTED[@]}"}; then
+    reset_tree
+    { echo "Background review: the fixer's edits were refused by the guard. Needs the maintainer."; echo; cat .review/tmp/problems.md; } > .review/tmp/left.md
+    stop "needs maintainer: the fixer's edits were refused" .review/tmp/left.md
   fi
   node -e '
     const fixes = JSON.parse(require("fs").readFileSync(".review/tmp/fixes.json", "utf8") || "{}");
@@ -217,12 +237,9 @@ while :; do
     # shellcheck disable=SC2086
     git add -- $files && git commit -q -m "fixup(${key%%:*}): $key"
   done
-  # .review/ stays uncommitted until the attestation or journal commit; only code goes in a fixup.
-  if [ -n "$(git status --porcelain --untracked-files=all -- . ':!.review')" ]; then
-    git add -A -- . ':!.review' && git commit -q -m "fixup(review): unattributed edits"
+  if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+    git add -A && git commit -q -m "fixup(review): unattributed edits"
   fi
-  remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
-  if ! git merge-base --is-ancestor "$remote_head" HEAD; then say "the branch moved on the remote; leaving it to the newer job"; exit 0; fi
-  REVIEW_BG=1 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH" || { notify "fixups could not be pushed"; exit 1; }
+  push_checked || stop "fixups could not be pushed"
   run=$((run + 1))
 done

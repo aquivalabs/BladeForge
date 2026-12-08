@@ -20,11 +20,9 @@ while read -r local_ref local_sha remote_ref _; do
   case "$branch" in main|release*) continue ;; esac
   [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
 
-  if [ "$trigger" = "pr" ] && ! gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
-    continue
-  fi
+  # Whether the branch has an open PR (trigger "pr") is the job's first check: the push never waits on it.
   log="$(git rev-parse --git-common-dir)/review/${branch//\//-}.log"
   mkdir -p "$(dirname "$log")"
   nohup "$BIN/review-bg.sh" "$REMOTE" "$branch" "$local_sha" >>"$log" 2>&1 </dev/null &
-  echo "review: background review of ${local_sha:0:7} started — log: $log" >&2
+  echo "review: background job for ${local_sha:0:7} started (with trigger \"pr\" it reviews only a branch with an open PR) — log: $log" >&2
 done
