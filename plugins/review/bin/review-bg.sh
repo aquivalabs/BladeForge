@@ -22,7 +22,9 @@ cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"
 say() { echo "$(date '+%F %T') $*"; }
 notify() {
   say "NOTIFY: $1"
-  osascript -e "display notification \"$1\" with title \"review: $BRANCH\"" >/dev/null 2>&1 ||
+  # Text goes in as arguments, never into the AppleScript source: a ref name may hold a quote.
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title (item 2 of argv)' -e 'end run' \
+    "$1" "review: $BRANCH" >/dev/null 2>&1 ||
     notify-send "review: $BRANCH" "$1" >/dev/null 2>&1 || true
 }
 

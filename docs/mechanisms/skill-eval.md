@@ -35,7 +35,7 @@ scripts/validate_eval.py              rubric.json trigger shape + its canonical 
 scripts/validate_acceptance.py        rubric.json acceptance shape (array or {not-applicable})
 scripts/validate_security.py          result.json security-section shape + a skill's material hash
 scripts/eval-gate.sh                  what blocks, what only warns
-hooks/pre-push                        runs it locally before a push, then the secret scan
+hooks/pre-push                        runs it locally before a push, then the secret scan and review-push.sh
 .github/workflows/eval-gate.yml       runs it again on a PR, deterministic, no LLM
 <skill>/evals/                        the two files below
 ```
@@ -254,7 +254,7 @@ bytes, NUL — so a clean skill with no ignored or artefact files keeps the hash
 
 | reader | reads | does |
 |---|---|---|
-| `hooks/pre-push` (every local push) | — | runs `eval-gate.sh`, then the secret scan (`review-gate --secrets-only`); the `/review` attestation is required on the PR by `.github/workflows/review-gate.yml`, not at push (RMA-501); `core.hooksPath` points at `hooks/`, so this file IS the pre-push hook — there is no `.husky/` here |
+| `hooks/pre-push` (every local push) | — | runs `eval-gate.sh`, then the secret scan (`review-gate --secrets-only`), then `plugins/review/bin/review-push.sh`, which starts the background review (docs/mechanisms/review-background.md); the `/review` attestation is required on the PR by `.github/workflows/review-gate.yml`, not at push (RMA-501); `core.hooksPath` points at `hooks/`, so this file IS the pre-push hook — there is no `.husky/` here |
 | `scripts/eval-gate.sh` (that hook, and every PR) | the pushed refs on stdin | judges the commits git's pre-push hook pipes in; run by hand or by an agent, it judges `origin/main..HEAD`. It reads stdin only when it is a pipe or a file, and waits at most 5 s per line, because an agent's shell passes an open socket that never closes and a plain read hung for hours (RMA-397) |
 | | `rubric.json` (trigger) | **blocks** a touched skill whose eval is missing or invalid |
 | | `result.json` | **blocks** a skill whose own `SKILL.md` is in the diff when the file is absent or stale — stale meaning either its `queryset_hash` or its `description_hash` no longer matches — or when the record did not come from `trigger-runner.mjs` on `claude-opus-5-5`, in the isolated or crowded environment, with its case count, reps and test interval (`validate-trigger-record.mjs`). A skill whose `SKILL.md` the diff ADDS must also carry `trigger.hillclimb`, the outcome of `/claude-api hillclimb` written by `save-result.mjs --climb`, unless its test split is within noise of the ceiling (`atCeiling`, RMA-140); **warns** (does not block) when only a bundled script or generated file beside the skill changed. There is no skip flag: a missing or stale measurement on a touched skill always blocks — no live clone to measure from means the skill is not shippable yet |
