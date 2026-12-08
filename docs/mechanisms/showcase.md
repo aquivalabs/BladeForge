@@ -55,8 +55,12 @@ content, rather than a projection of `catalog.json`. They share the site's `base
 `catalog.json` can never fire. `pages.yml` therefore triggers on **`workflow_run`** of the
 `scout-publish` workflow COMPLETING: that fires on the workflow finishing, not on its
 `[skip ci]` commit's push, so the showcase rebuilds immediately after every catalog
-regeneration. A **daily `schedule`** stays as a fallback, the push trigger covers the
-generator/workflow/`SKILL.md` edits, and `workflow_dispatch` forces a manual rebuild.
+regeneration. A **daily `schedule`** stays as a fallback, and `workflow_dispatch` forces a
+manual rebuild. There is **no push trigger**: scout-publish runs on every push to `main`
+and always completes, so `workflow_run` already follows every merge, including a change to
+the generator, a `SKILL.md` or `showcase/`. A push trigger only added a second build per
+merge, on the catalog before regeneration, and a failure of that redundant build still sent
+a failure report (RMA-498).
 
 ## Change trigger
 
