@@ -1,45 +1,53 @@
 #!/usr/bin/env bash
+# install.sh (RMA-517): creates only the config seed and schema where none exist; edits nothing a
+# project already has; never creates a hook, a CI workflow, settings or MCP config — it prints them.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
-
-bash "$HERE/install.sh" "$T"
-
-for p in .husky/pre-push .github/workflows/review-gate.yml \
-         .claude/review.config.schema.json .claude/review.config.json; do
-  [ -f "$T/$p" ] || { echo "MISSING: $p"; exit 1; }
-done
-
-[ -x "$T/.husky/pre-push" ] || { echo "pre-push not executable"; exit 1; }
-# No vendoring — the harness is the npm package invoked via npx; the target gets NO scripts/review/.
-[ -d "$T/scripts/review" ] && { echo "scripts/review should not be vendored"; exit 1; }
-grep -q 'review-gate' "$T/.husky/pre-push" || { echo "pre-push does not invoke review-gate"; exit 1; }
-grep -q 'bladeforge-review-harness' "$T/.github/workflows/review-gate.yml" || { echo "CI does not invoke the harness package"; exit 1; }
-
-# Fresh install must enable both review@<marketplace> and review-workflow@<marketplace>.
-jq -e '.enabledPlugins | keys | map(select(startswith("review@"))) | length > 0' "$T/.claude/settings.json" >/dev/null \
-  || { echo "MISSING: review@<marketplace> not enabled in settings.json"; exit 1; }
-jq -e '.enabledPlugins | keys | map(select(startswith("review-workflow@"))) | length > 0' "$T/.claude/settings.json" >/dev/null \
-  || { echo "MISSING: review-workflow@<marketplace> not enabled in settings.json"; exit 1; }
-
-# Idempotency: a custom config must survive a re-run.
-echo '{"custom":true}' > "$T/.claude/review.config.json"
-bash "$HERE/install.sh" "$T" >/dev/null
-grep -q '"custom":true' "$T/.claude/review.config.json" || { echo "config clobbered"; exit 1; }
-
-# A non-SFDX target must NOT get a .mcp.json from the review install.
-[ -f "$T/.mcp.json" ] && { echo "unexpected .mcp.json in non-SFDX target"; exit 1; }
-
-# An SFDX target (has sfdx-project.json) gets a .mcp.json with the salesforce-dx MCP, idempotently.
 SF="$(mktemp -d)"
+trap 'rm -rf "$T" "$SF"' EXIT
+fail() { echo "FAIL: $1"; exit 1; }
+
+git -C "$T" init -q
+out=$(bash "$HERE/install.sh" "$T")
+
+# A fresh project: the config seed and the schema, and nothing else.
+for p in .claude/review.config.schema.json .claude/review.config.json; do
+  [ -f "$T/$p" ] || fail "missing $p"
+done
+for p in .husky/pre-push .github/workflows/review-gate.yml .claude/settings.json .mcp.json .git/hooks/pre-push; do
+  [ -e "$T/$p" ] && fail "created $p"
+done
+grep -q 'review-push.sh' <<< "$out" || fail "the hook lines are not printed"
+grep -q 'templates/review-gate.yml' <<< "$out" || fail "the CI example is not pointed to"
+grep -q 'enabledPlugins' <<< "$out" || fail "the settings to add are not printed"
+
+# An existing project: nothing it has is changed, byte for byte.
+mkdir -p "$T/.husky" "$T/.github/workflows"
+printf 'npm test\nnpx -y -p bladeforge-review-harness@latest review-gate\n' > "$T/.husky/pre-push"
+printf 'name: ci\n' > "$T/.github/workflows/ci.yml"
+printf '{"custom":true}\n' > "$T/.claude/review.config.json"
+printf '{"enabledPlugins":{"other@x":true}}\n' > "$T/.claude/settings.json"
+printf '{"old":true}\n' > "$T/.claude/review.config.schema.json"
+before=$(cd "$T" && find . -path ./.git -prune -o -type f -print | sort | xargs shasum)
+out=$(bash "$HERE/install.sh" "$T")
+after=$(cd "$T" && find . -path ./.git -prune -o -type f -print | sort | xargs shasum)
+[ "$before" = "$after" ] || fail "an existing file changed or a new one appeared: $(diff <(echo "$before") <(echo "$after"))"
+grep -q 'still blocks every push' <<< "$out" || fail "the old blocking hook is not pointed out"
+grep -q 'schema is older' <<< "$out" || fail "the stale schema is not pointed out"
+
+# trigger manual: only a note, no hook or CI suggestions.
+printf '{"trigger":"manual"}\n' > "$T/.claude/review.config.json"
+out=$(bash "$HERE/install.sh" "$T")
+grep -q 'trigger": "manual"' <<< "$out" || fail "manual trigger not noted"
+grep -q 'review-push.sh' <<< "$out" && fail "manual trigger still got hook lines"
+
+# A Salesforce project: the MCP server is suggested, never written.
+git -C "$SF" init -q
 touch "$SF/sfdx-project.json"
-bash "$HERE/install.sh" "$SF" >/dev/null
-jq -e '.mcpServers["salesforce-dx"].args | index("@salesforce/mcp")' "$SF/.mcp.json" >/dev/null \
-  || { echo "MISSING: salesforce-dx MCP not provisioned for SFDX project"; exit 1; }
-bash "$HERE/install.sh" "$SF" >/dev/null  # re-run must not duplicate or clobber
-[ "$(jq '.mcpServers | keys | length' "$SF/.mcp.json")" = "1" ] || { echo "MCP provisioning not idempotent"; exit 1; }
-rm -rf "$SF"
+out=$(bash "$HERE/install.sh" "$SF")
+[ -e "$SF/.mcp.json" ] && fail "created .mcp.json"
+grep -q 'salesforce-dx' <<< "$out" || fail "the MCP server is not suggested"
 
 echo "INSTALL TEST PASS"
