@@ -20,4 +20,4 @@ jobs:
         with:
           node-version: 22
       - name: Attestation for this diff + secret scan
-        run: npx -y -p bladeforge-review-harness@0.3.2 review-gate --base origin/main
+        run: npx -y -p bladeforge-review-harness@0.3.2 review-gate --base "origin/${{ github.base_ref }}"

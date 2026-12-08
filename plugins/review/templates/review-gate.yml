@@ -13,4 +13,4 @@ jobs:
           node-version: 20
       - name: Attestation for this diff + secret scan
         # RMA-16: the background review's PASS attestation for the PR's diff is what merge needs.
-        run: npx -y -p bladeforge-review-harness@0.3.2 review-gate --base origin/main
+        run: npx -y -p bladeforge-review-harness@0.3.2 review-gate --base "origin/${{ github.base_ref }}"

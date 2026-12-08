@@ -149,12 +149,19 @@ done
 (cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 "${ISOLATION[@]}" --allowedTools "" < /dev/null >/dev/null) || true
 [ -d "$WT" ] || stop "review not started: no worktree"
 cd "$WT" || exit 1
-git switch -q --detach "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || stop "review not started: cannot check out ${SHA:0:7}"
+git switch -q -C "worktree-$NAME" "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || stop "review not started: cannot check out ${SHA:0:7}"
 # A worktree left by a crashed job for the same head may hold its last run's findings.
 rm -rf .review/tmp
-git fetch -q "$REMOTE" main
 # The reviewed commit's own config, not the developer's checkout.
 CONFIG="$WT/.claude/review.config.json"
+# The base (RMA-519): the config's `base`, else the open PR's base branch, else main. review-info, the
+# secret scan and review-attest all resolve it from @{upstream}, so HEAD's branch tracks it.
+BASE=$(cfg base "")
+[ -n "$BASE" ] || BASE=$(gh pr view "$BRANCH" --json baseRefName -q .baseRefName 2>/dev/null)
+[ -n "$BASE" ] || BASE=main
+git fetch -q "$REMOTE" "$BASE" && git branch -q --set-upstream-to="$REMOTE/$BASE" ||
+  stop "review not started: cannot fetch the base $BASE"
+say "base $REMOTE/$BASE"
 BUDGET=$(cfg budget.perRunUsd 5)
 MAX_LINES=$(cfg fixer.maxLinesPerFinding 40)
 PROTECTED=()
