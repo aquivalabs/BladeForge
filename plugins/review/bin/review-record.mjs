@@ -50,7 +50,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
   mkdirSync(join('.review', 'lens-stats'), { recursive: true });
   const statsLines = perAgent
-    .filter((entry) => entry.dispatched && !entry.carried)
+    .filter((entry) => entry.dispatched)
     .map((entry) =>
       JSON.stringify({
         at,

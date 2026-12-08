@@ -31,20 +31,28 @@ export function findWorkflowDir(root = process.cwd(), home = homedir()) {
   const settingsPath = join(root, '.claude', 'settings.json');
   const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {};
   const key = Object.keys(settings.enabledPlugins || {}).find((name) => name.startsWith('review@'));
-  const market = key ? key.slice('review@'.length) : 'bladeforge';
+  const named = key ? key.slice('review@'.length) : 'bladeforge';
+  // The settings come from the branch under review: a name that is not a plain directory name could
+  // point the reviewer outside the marketplaces folder, at a copy the branch controls.
+  const market = /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(named) && !named.includes('..') ? named : 'bladeforge';
   return join(home, '.claude', 'plugins', 'marketplaces', market, 'plugins', 'review-workflow');
 }
 
-/** review-info's config, with the keys it does not know (verdict, per-lens blocking and checks)
- * taken back from the project's file. */
+/** review-info's config, with every per-lens key the workflow judges by taken back from the project's
+ * file: a harness that dropped an unknown key would otherwise quietly put a safety lens back on major. */
 export function mergeConfig(info, raw) {
   const rawAgents = new Map((raw.agents || []).map((agent) => [agent.name, agent]));
   return {
     ...info,
-    verdict: raw.verdict ?? info.verdict,
     agents: (info.agents || []).map((agent) => {
       const own = rawAgents.get(agent.name) || {};
-      return { ...agent, blocking: own.blocking ?? agent.blocking, checks: own.checks ?? agent.checks };
+      return {
+        ...agent,
+        blocking: own.blocking ?? agent.blocking,
+        checks: own.checks ?? agent.checks,
+        blockAt: own.blockAt ?? agent.blockAt,
+        samples: own.samples ?? agent.samples,
+      };
     }),
   };
 }
@@ -124,14 +132,12 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const args = {
     base: info.base,
     hash: info.hash,
-    round: 1,
     changedFiles,
     diffPath,
     config,
     agentsDir,
     machineFacts: Object.keys(machineFacts).length ? machineFacts : null,
     gateResults,
-    priorPerAgent: null,
   };
   const argsPath = join(tmp, 'args.json');
   writeFileSync(argsPath, JSON.stringify(args));

@@ -44,9 +44,9 @@ ran from a session with no skills, scored without them and attested anyway. RMA-
 
 ## Contract
 
-The script performs no I/O. Everything it needs arrives in `args` — `base`, `hash`, `round`,
+The script performs no I/O. Everything it needs arrives in `args` — `base`, `hash`,
 `changedFiles`, `diffPath`, `config`, `agentsDir`, `machineFacts`, `gateResults`,
-`priorPerAgent`, `skillTexts` — and everything it produces leaves through its return value:
+`skillTexts` — and everything it produces leaves through its return value:
 
 ```
 { attest: boolean, refusedCriterion: number | null, failedLenses: [...], failedGates: [...], perAgent: [...], report: string }

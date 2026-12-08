@@ -1,6 +1,6 @@
 // Review Workflow
 //
-// Dispatch → Reconcile → Untouched set → Score → Round rules → Gate →
+// Dispatch → Reconcile → Untouched set → Score → Gate →
 // Below-floor notice.
 //
 // This script performs no I/O of any kind. Everything it needs arrives in
@@ -28,10 +28,6 @@ export const meta = {
     },
     { title: "Score", detail: "Demote ungrounded findings and judge each lens by the severity rule" },
     {
-      title: "Round rules",
-      detail: "Mark every lens that failed by the severity rule as re-opening the round"
-    },
-    {
       title: "Gate",
       detail: "Check the eight acceptance criteria against this run's own output"
     },
@@ -43,7 +39,7 @@ export const meta = {
 };
 
 const parsedArgs = typeof args === "string" ? JSON.parse(args) : args;
-const { base, hash, round, changedFiles, diffPath, config, agentsDir, machineFacts, gateResults, priorPerAgent, skillTexts } =
+const { base, hash, changedFiles, diffPath, config, agentsDir, machineFacts, gateResults, skillTexts } =
   parsedArgs;
 
 // Deterministic gates — the external oracle layer. `machineFacts` are soft: a
@@ -277,32 +273,6 @@ to re-litigate, only to weigh.
 ${rendered}`;
 }
 
-// A re-dispatched lens verifies its own prior findings instead of re-reviewing from scratch.
-// Measured ground for this: re-reviewing an already-seen artifact is where repeat rounds mint new
-// noise — each fresh scan of unchanged territory invents fresh material. The prior findings ride in
-// from `priorPerAgent` when the caller kept them; an older caller that passed only name and verdict
-// gets the narrowing sentence without the list, which still bounds the scan.
-function fixVerificationBlock(entry) {
-  const prior = priorByName.get(entry.name);
-  if (!isDelta || !prior || prior.verdict === "PASS") return "";
-  const priorFindings = Array.isArray(prior.findings) ? prior.findings : [];
-  const list = priorFindings
-    .map((f) => `- [${f?.severity}] ${f?.where}: ${String(f?.problem || "").slice(0, 200)}`)
-    .join("\n");
-  return `
-
-## Fix verification — you failed the previous round
-This round verifies the fix; it is not a fresh cold review. ${priorFindings.length > 0 ? `These are YOUR findings from that round:
-
-${list}
-
-For EACH: verify it was addressed and cite where, or report it still standing. ` : ""}Then review what
-CHANGED since. Territory you already passed needs NEW evidence to fail now — do not re-scan it for
-fresh material; a finding you newly raise there must name what changed in it. Re-reading unchanged
-code until something looks wrong is how repeat rounds mint noise, and it is the one thing this round
-must not do.`;
-}
-
 function lensPrompt(entry) {
   const changedList =
     changedFileList
@@ -317,7 +287,6 @@ Read your full instructions from \`${lensAgentFilePath(entry)}\` first — its S
 ## Diff
 The full diff is at: \`${diffPath}\`
 Base: \`${base}\`
-Round: ${round}
 
 ## Changed files
 ${changedList}
@@ -328,7 +297,7 @@ ${changedList}
 - pairedDocs: ${JSON.stringify(entry.pairedDocs || {})}
 - extensionSkill: ${entry.extensionSkill || "(none)"}
 - persona: ${persona || "(none)"}
-${skillsBlock(entry)}${machineFactsBlock(entry)}${fixVerificationBlock(entry)}
+${skillsBlock(entry)}${machineFactsBlock(entry)}
 Return your verdict against the forced response schema.`;
 }
 
@@ -340,44 +309,13 @@ phase("Dispatch");
 // shape of a freshly appended, not-yet-wired agent.
 const enabledSet = configAgents.filter((entry) => entry?.enabled !== false);
 
-// ── DELTA DISPATCH ────────────────────────────────────────────────────
-// When `priorPerAgent` names verdicts from an earlier round, dispatch ONLY the
-// lenses that failed it. The ones that passed are carried forward PROVISIONALLY
-// and the gate below refuses to attest while any of them is — so this buys cheap
-// iteration without ever attesting a mix of runs.
-//
-// Measured, which is why it exists: a five-lens round costs ~820k subagent
-// tokens. Three rounds where one lens failed each time spent 2.4M re-judging
-// four lenses that had already passed. Driving one lens to green at a time and
-// then paying for ONE full round is the same guarantee at a fifth of the price.
-//
-// A lens absent from `priorPerAgent` is dispatched — a config that gained a lens
-// between rounds must not have it carried as passing.
-const priorByName = new Map(
-  (Array.isArray(priorPerAgent) ? priorPerAgent : [])
-    .filter((entry) => entry && typeof entry.name === "string")
-    .map((entry) => [entry.name, entry])
-);
-const isDelta = priorByName.size > 0;
-
-const dispatchSet = isDelta
-  ? enabledSet.filter((entry) => (priorByName.get(entry.name)?.verdict ?? "FAIL") !== "PASS")
-  : enabledSet;
-const carrySet = isDelta
-  ? enabledSet.filter((entry) => (priorByName.get(entry.name)?.verdict ?? "FAIL") === "PASS")
-  : [];
+const dispatchSet = enabledSet;
 
 log(
   dispatchSet.length > 0
-    ? `Dispatching ${dispatchSet.length} lens(es): ${dispatchSet.map((entry) => entry.name).join(", ")}` +
-        (carrySet.length > 0
-          ? ` — carrying ${carrySet.length} provisionally: ${carrySet.map((entry) => entry.name).join(", ")}`
-          : "")
+    ? `Dispatching ${dispatchSet.length} lens(es): ${dispatchSet.map((entry) => entry.name).join(", ")}`
     : "No enabled lens in config — nothing to dispatch"
 );
-if (carrySet.length > 0) {
-  log("A carried verdict CANNOT be attested — one full round is still owed before the gate can open.");
-}
 
 // RMA-16: a lens with `samples: n` is n independent draws in one round, its findings their union —
 // one draw missed a security-scan major that two others on near-identical code did not.
@@ -439,22 +377,6 @@ async function dispatchLens(entry) {
 const dispatchResults = await parallel(
   dispatchSet.map((entry) => () => dispatchLens(entry))
 );
-
-// A carried lens produces the same shape as a dispatched one, flagged so the gate
-// and the report can tell them apart. Its findings are NOT carried: they belong to
-// the diff that produced them, and that diff has moved.
-const carriedResults = carrySet.map((entry) => {
-  const prior = priorByName.get(entry.name);
-  return {
-    name: entry.name,
-    entry,
-    response: { findings: [], claims: [], summary: "" },
-    dispatched: false,
-    carried: true,
-    carriedScore: Number(prior?.score ?? 0),
-    retried: false
-  };
-});
 
 // ── Phase 1.5: Evidence critic ───────────────────────────────────────
 // Every score-moving finding gets one adversarial reader whose only job is to REFUTE it against the
@@ -686,24 +608,6 @@ function countBySeverity(findings) {
 }
 
 function scoreLens(entry) {
-  // Carried: not re-judged this round, so it keeps its prior score and its prior
-  // PASS. It is NOT evidence for an attestation — the gate checks `carried` itself.
-  if (entry.carried) {
-    return {
-      name: entry.name,
-      dispatched: false,
-      carried: true,
-      retried: false,
-      findings: [],
-      claims: [],
-      demotions: [],
-      counts: { blocker: 0, major: 0, minor: 0, advisory: 0 },
-      score: entry.carriedScore,
-      reportedScore: entry.carriedScore,
-      verdict: "PASS",
-      oneLine: "carried from the previous round — not re-judged, and not attestable"
-    };
-  }
   if (!entry.dispatched) {
     return {
       name: entry.name,
@@ -787,53 +691,15 @@ function scoreLens(entry) {
   };
 }
 
-// Carried entries join the scored set in config order, so the results table reads
-// the same whether a round was full or delta.
-const allResults = [...dispatchResults, ...carriedResults].sort(
-  (a, b) =>
-    enabledSet.findIndex((e) => e.name === a.name) - enabledSet.findIndex((e) => e.name === b.name)
-);
-const scoredAgents = allResults.map((entry) => scoreLens(entry));
-
-// ── Phase 5: Round rules ─────────────────────────────────────────────
-// A lens re-opens the round exactly when it failed by the severity rule (RMA-16).
-phase("Round rules");
-
-function applyRoundRules(scored) {
-  const reopensRound =
-    scored.blocking !== false && BLOCKS_AT[scored.blockAt || "major"].some((severity) => scored.counts[severity] > 0);
-  return { ...scored, reopensRound };
-}
-
-const roundAdjustedAgents = scoredAgents.map((scored) => applyRoundRules(scored));
+const scoredAgents = dispatchResults.map((entry) => scoreLens(entry));
 
 // ── Report assembly ──────────────────────────────────────────────────
 // Built ahead of the gate because criterion 8 checks that this text is what
 // carries the disputed pairs forward, not a claim made about the text.
 
-function priorEntryFor(name) {
-  if (Array.isArray(priorPerAgent)) {
-    return priorPerAgent.find((entry) => entry?.name === name) || null;
-  }
-  if (priorPerAgent && typeof priorPerAgent === "object") {
-    return priorPerAgent[name] || null;
-  }
-  return null;
-}
-
-function movementNote(entry) {
-  const prior = priorEntryFor(entry.name);
-  if (!prior || typeof prior.score !== "number" || entry.score === null) {
-    return null;
-  }
-  const delta = entry.score - prior.score;
-  if (delta === 0) return `unchanged since round ${round - 1} (score ${prior.score})`;
-  return `${delta > 0 ? "up" : "down"} from ${prior.score} in round ${round - 1}`;
-}
-
 function renderReport(agents) {
   const lines = [];
-  lines.push(`Round ${round} — base ${base} — diff ${hash}`);
+  lines.push(`Base ${base} — diff ${hash}`);
   for (const entry of agents) {
     if (!entry.dispatched) {
       lines.push(`- ${entry.name}: NOT DISPATCHED — no response from this run (FAIL)`);
@@ -843,8 +709,6 @@ function renderReport(agents) {
       `- ${entry.name}: blocker ${entry.counts.blocker} · major ${entry.counts.major} · minor ${entry.counts.minor} · advisory ${entry.counts.advisory} — ${entry.verdict}`
     );
     if (entry.oneLine) lines.push(`  ${entry.oneLine}`);
-    const movement = movementNote(entry);
-    if (movement) lines.push(`  ${movement}`);
     for (const demotion of entry.demotions) {
       lines.push(
         `  demoted ${demotion.from} to ${demotion.to} at ${demotion.where} — ${demotion.reason === "ungrounded" ? "it cites no line or no evidence" : "its scenario names no consequence leaving the file"}`
@@ -865,7 +729,7 @@ function renderReport(agents) {
   return lines.join("\n");
 }
 
-const preliminaryReport = renderReport(roundAdjustedAgents);
+const preliminaryReport = renderReport(scoredAgents);
 
 // ── Phase 6: Gate ─────────────────────────────────────────────────────
 // The eight acceptance criteria, checked in order over this run's own
@@ -956,31 +820,10 @@ function checkCriterion5(agents) {
   return null;
 }
 
-// Criterion 6 — every score equals the formula, recomputed here rather than
-// trusted from the lens: 10 minus 20 times blocker minus 3 times major minus
-// 1 times minor. RMA-16 dropped the attempt term.
-function checkCriterion6(agents) {
-  for (const entry of agents) {
-    if (!entry.dispatched) continue;
-    const expected = scoreFromCounts(entry.counts);
-    if (entry.score !== expected) {
-      return `criterion 6: ${entry.name} scored ${entry.score}, expected ${expected} from its findings`;
-    }
-  }
-  return null;
-}
-
 // Criterion 7 — a lens that was ASKED and did not answer. That is an output-honesty
 // failure: perAgent would carry a verdict no agent produced.
-//
-// A CARRIED entry is not that, and must not be reported as it. It was deliberately not
-// dispatched, the delta round says so in its own log and report, and the separate
-// `carried` check on the gate is what refuses the attestation — with a message that
-// tells the reader to run one full round, rather than one that reads as a malfunction.
-// Conflating the two made every delta round refuse as "has no response from this run",
-// which is the wrong diagnosis of a working feature.
 function checkCriterion7(agents) {
-  const missing = agents.find((entry) => !entry.dispatched && entry.carried !== true);
+  const missing = agents.find((entry) => !entry.dispatched);
   return missing ? `criterion 7: ${missing.name} has no response from this run` : null;
 }
 
@@ -996,13 +839,12 @@ function checkCriterion8(reportText) {
 }
 
 const GATE_CHECKS = [
-  { number: 1, check: () => checkCriterion1(roundAdjustedAgents) },
-  { number: 2, check: () => checkCriterion2(roundAdjustedAgents) },
-  { number: 3, check: () => checkCriterion3(roundAdjustedAgents) },
-  { number: 4, check: () => checkCriterion4(roundAdjustedAgents) },
-  { number: 5, check: () => checkCriterion5(roundAdjustedAgents) },
-  { number: 6, check: () => checkCriterion6(roundAdjustedAgents) },
-  { number: 7, check: () => checkCriterion7(roundAdjustedAgents) },
+  { number: 1, check: () => checkCriterion1(scoredAgents) },
+  { number: 2, check: () => checkCriterion2(scoredAgents) },
+  { number: 3, check: () => checkCriterion3(scoredAgents) },
+  { number: 4, check: () => checkCriterion4(scoredAgents) },
+  { number: 5, check: () => checkCriterion5(scoredAgents) },
+  { number: 7, check: () => checkCriterion7(scoredAgents) },
   { number: 8, check: () => checkCriterion8(preliminaryReport) }
 ];
 
@@ -1022,7 +864,7 @@ for (const gateCheck of GATE_CHECKS) {
 // answered by the lens verdicts alone. Conflating the two is how a run with a
 // failing lens attested: every criterion held, because a blocker reported in
 // the correct shape violates none of them. Both gates must open.
-const failedLenses = roundAdjustedAgents
+const failedLenses = scoredAgents
   .filter((entry) => entry.verdict !== "PASS")
   .map((entry) => ({
     name: entry.name,
@@ -1031,10 +873,6 @@ const failedLenses = roundAdjustedAgents
     skillsMissing: entry.skillsMissing || []
   }));
 
-// A carried lens was not judged against THIS diff, so a round holding one is not a
-// full run and cannot be attested however green it looks. This is the other half of
-// the delta dispatch: cheap rounds are allowed, cheap attestations are not.
-const carriedNames = roundAdjustedAgents.filter((entry) => entry.carried).map((entry) => entry.name);
 // A run that judged zero lenses is not a review: an empty or all-disabled
 // `config.agents` used to satisfy every one of the eight criteria vacuously and
 // attest — the worst false-green in the system (a filed P0). Attestation now
@@ -1044,15 +882,7 @@ const attest =
   !noLensToJudge &&
   failedLenses.length === 0 &&
   refusedCriterion === null &&
-  carriedNames.length === 0 &&
   failedGates.length === 0;
-if (carriedNames.length > 0 && failedLenses.length === 0 && refusedCriterion === null) {
-  log(
-    `Gate: every dispatched lens passed, but ${carriedNames.length} verdict(s) were CARRIED ` +
-      `(${carriedNames.join(", ")}). Run once more with priorPerAgent omitted — a full round is ` +
-      `what an attestation rests on.`
-  );
-}
 if (noLensToJudge) {
   log("Gate: refused — no enabled lens in config; a review that judges zero lenses cannot attest.");
 } else if (failedLenses.length > 0) {
@@ -1089,24 +919,14 @@ function belowFloorNotice() {
 const notice = belowFloorNotice();
 if (notice) log(notice);
 
-// A carried round says so IN the report, not only in the log — the report is what
-// `/review` prints verbatim, and a reader who cannot see that four lenses were not
-// re-judged would read a delta round as a full one.
-const carriedNotice =
-  carriedNames.length > 0
-    ? `\n**CARRIED, NOT RE-JUDGED:** ${carriedNames.join(", ")}. This round dispatched only the ` +
-      `lens(es) that failed the previous one. The carried verdicts are provisional and the gate ` +
-      `refuses to attest while any of them is — run once more with \`priorPerAgent\` omitted, and ` +
-      `that full round is the one an attestation can rest on.`
-    : "";
 // One line per round on who earned their dispatch. Only lenses WITH findings appear — a quiet lens
 // on a diff outside its subject proves nothing either way; the log /review keeps is what accumulates
 // the real answer across rounds.
 const uniquenessLine = (() => {
-  const parts = roundAdjustedAgents
+  const parts = scoredAgents
     .filter((entry) => (entry.findingsTotal ?? 0) > 0)
     .map((entry) => `${entry.name} ${entry.findingsUnique}/${entry.findingsTotal} unique`);
-  const refuted = roundAdjustedAgents
+  const refuted = scoredAgents
     .flatMap((entry) => entry.findings || [])
     .filter((finding) => finding?.refuted).length;
   const tail = refuted > 0 ? ` · refuted by the evidence critic: ${refuted}` : "";
@@ -1134,17 +954,13 @@ const gateNotice =
     : "";
 const report =
   (notice ? `${preliminaryReport}\n${notice}` : preliminaryReport) +
-  uniquenessLine + carriedNotice + noLensNotice + gateNotice;
+  uniquenessLine + noLensNotice + gateNotice;
 
 // ── Result ───────────────────────────────────────────────────────────
 
-const perAgent = roundAdjustedAgents.map((entry) => ({
+const perAgent = scoredAgents.map((entry) => ({
   name: entry.name,
   dispatched: entry.dispatched,
-  // Travels back to `/review`, which hands it to the next round as `priorPerAgent`.
-  // A carried entry must stay marked, or the next round would carry a carry and no
-  // full run would ever happen.
-  carried: entry.carried === true,
   samples: entry.samples ?? 1,
   retried: entry.retried,
   blocking: entry.blocking !== false,
@@ -1159,7 +975,6 @@ const perAgent = roundAdjustedAgents.map((entry) => ({
   findings: entry.findings,
   claims: entry.claims,
   demotions: entry.demotions,
-  reopensRound: entry.reopensRound,
   oneLine: entry.oneLine
 }));
 
