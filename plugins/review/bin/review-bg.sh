@@ -5,6 +5,9 @@
 # Models judge and edit; this script does every commit, push, lock and notification.
 # Usage: review-bg.sh <remote> <branch> <sha>
 set -uo pipefail
+# Started from a git hook, this process inherits GIT_DIR and friends; left set, every git command
+# after `cd` into the job's worktree would still act on the checkout that pushed.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH
 REMOTE=$1
 BRANCH=$2
 SHA=$3
