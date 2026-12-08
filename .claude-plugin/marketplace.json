@@ -225,6 +225,16 @@
       "category": "engineering"
     },
     {
+      "name": "task-builder",
+      "description": "One command, /task-builder, that turns a short request such as \"write tests for X\" into a precise, project-aware task: objective, scope, context with file references, the project rules that apply, constraints, acceptance criteria and validation steps. It expands the instructions, never the scope, cites a real file or skill for every rule, and implements nothing. Runs only when you type the command.",
+      "author": {
+        "name": "Roman Maslennikov",
+        "email": "rmaslennikov@aquivalabs.com"
+      },
+      "source": "./plugins/task-builder",
+      "category": "engineering"
+    },
+    {
       "name": "tests",
       "description": "Test standard as an installable plugin — the execution-tier split, the test contract, the axes a case space is derived from, factories, matchers and fakes, a JSON failure envelope, and the coverage and mutation gates. Ships a whole-tree audit agent and the config a repository states its own numbers in.",
       "author": {
