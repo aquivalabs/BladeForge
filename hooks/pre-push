@@ -12,6 +12,6 @@ ROOT="$(git rev-parse --show-toplevel)"
 #    untouched — the gate reads it to find what is actually being pushed.
 bash "$ROOT/scripts/eval-gate.sh"
 
-# 2. The review gate: requires a passing /review attestation for the diff being
-#    pushed, and runs the secret scan. Published harness, fetched by npx.
-npx -y -p bladeforge-review-harness@latest review-gate
+# 2. The secret scan only. A push no longer waits on a /review attestation: the
+#    review-gate workflow requires one on the PR, before merge (RMA-501).
+npx -y -p bladeforge-review-harness@latest review-gate --secrets-only
