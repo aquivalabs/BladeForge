@@ -12,6 +12,11 @@ score is still computed (10 − 20·blocker − 3·major − 1·minor) but only 
 `samples: n` is dispatched n times in the round, and its findings are the union of the samples by
 location, the higher severity kept where two meet.
 
+Every lens is dispatched with its model stated, never inherited from the session: the tier its config
+entry names in `model` (`opus`, `sonnet` or `haiku`), and `sonnet` when it names none or anything
+else. The `correctness` lens, which walks each changed method through every state it can reach, is
+the one the starter config puts on `opus` (RMA-511).
+
 There is no skill here, no metadata sidecar, and no agent of its own — nothing the marketplace
 catalog reads, so this plugin does not appear in it. `plugins/plan-gate/` is the existing example of
 that shape: a plugin with no skill is simply absent from the catalog.
