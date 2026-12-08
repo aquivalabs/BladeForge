@@ -25,8 +25,21 @@ cp "$SCRIPT_DIR/review.config.schema.json" "$TARGET/.claude/review.config.schema
 # (lint, type-check, tests, route compliance) in this hook; only ADD the review gate.
 HOOK="$TARGET/.husky/pre-push"
 if [ -f "$HOOK" ]; then
-  if grep -q 'review-gate' "$HOOK"; then
-    echo "kept .husky/pre-push (already invokes the review gate — compare it with templates/husky-pre-push for the background review)"
+  if grep -q 'review-push.sh' "$HOOK"; then
+    echo "kept .husky/pre-push (already starts the background review)"
+  elif grep -q 'review-gate' "$HOOK"; then
+    # An install from before RMA-16: its full `review-gate` line blocks the push until a manual /review.
+    # Swap that line for the secret scan and the background review; leave every other line as it is.
+    tmp="$(mktemp)"
+    awk '/^#.*\/review attestation/ { print "# Review (RMA-16): the secret scan blocks the push; the full review runs in the background."; next }
+         /review-gate/ && !/--secrets-only/ {
+           print "npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only"
+           print "bash \"$HOME/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh\" \"$1\""
+           next
+         }
+         { print }' "$HOOK" > "$tmp" && cat "$tmp" > "$HOOK" && rm -f "$tmp"
+    chmod +x "$HOOK"
+    echo "upgraded .husky/pre-push: the blocking review gate is now the secret scan plus the background review"
   else
     {
       echo ""
