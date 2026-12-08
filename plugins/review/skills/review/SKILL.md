@@ -21,13 +21,13 @@ skills — this page and `setup` — and NEITHER is the gate.
 
 Calling the gate as a skill **does not fail**. It resolves to a different, built-in reviewer, which
 returns real-looking findings and **cannot attest anything**. Measured on one branch: three full
-rounds came back with no per-lens verdicts, no `attest` flag and no judged hash, and the
+rounds came back with no thresholds, no per-lens scores, no `attest` flag and no judged hash, and the
 branch could not merge on any of them.
 
 | | the gate (`commands/review.md`) | what you get by reaching for a skill |
 |---|---|---|
 | lenses | the ones `.claude/review.config.json` names, each with its own contract and skills | ad-hoc, unconfigured |
-| verdict per lens | FAIL on a grounded finding at or above the lens's `blockAt` | none |
+| scoring | per-lens score against a per-lens threshold | none |
 | verdict | `attest` true/false, keyed to a diff hash | none |
 | record | `.review/lens-stats/<hash>.jsonl`, `.review/attestations/<hash>.json` | nothing written |
 
@@ -67,5 +67,5 @@ is what that channel is for.
 
 1. The run came from `commands/review.md`, not from a skill, a hand-rolled dispatch, or memory.
 2. `ls .review/lens-stats/<diffHash>.jsonl` → the file exists for the hash just judged.
-3. The result carries a per-lens verdict and the severities behind it, and an `attest` flag.
+3. The result carries a per-lens score against each lens's threshold, and an `attest` flag.
 4. Any line failing? You ran something else. Start again from `commands/review.md`.
