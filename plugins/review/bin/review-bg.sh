@@ -157,6 +157,8 @@ CONFIG="$WT/.claude/review.config.json"
 # The base (RMA-519): the config's `base`, else the open PR's base branch, else main. review-info, the
 # secret scan and review-attest all resolve it from @{upstream}, so HEAD's branch tracks it.
 BASE=$(cfg base "")
+# The schema allows a remote ref (origin/develop); the fetch below wants the branch name.
+BASE=${BASE#"$REMOTE"/}
 [ -n "$BASE" ] || BASE=$(gh pr view "$BRANCH" --json baseRefName -q .baseRefName 2>/dev/null)
 [ -n "$BASE" ] || BASE=main
 git fetch -q "$REMOTE" "$BASE" && git branch -q --set-upstream-to="$REMOTE/$BASE" ||
