@@ -537,7 +537,7 @@
     {
       "name": "git:commit",
       "plugin": "git",
-      "plugin-version": "2.0.5",
+      "plugin-version": "2.0.6",
       "activates-when": "Use this skill whenever the user asks to commit, create a commit, or push changes \u2014 e.g. \"commit this\", \"let's commit\", \"make a commit\". First syncs docs/skills owned by the changed area, then splits into atomic logical commits.",
       "category": "workflow",
       "purpose": "Split staged/unstaged changes into atomic, well-ordered conventional-commit-style commits, after first syncing any docs/skills owned by the changed area.",
@@ -768,7 +768,7 @@
     {
       "name": "review:review",
       "plugin": "review",
-      "plugin-version": "2.11.8",
+      "plugin-version": "2.11.9",
       "activates-when": "Use when an ALREADY-CONFIGURED pre-push gate is about to be run against a branch, or its result attested \u2014 \"run the review\", \"review before I push\", \"run the gate\", \"re-review after the fixes\", \"review this branch and attest it\", \"the gate is green, write the attestation\", or any attempt to reach that gate through the Skill tool. The gate is a slash COMMAND, not a skill, and reaching for it as a skill silently runs a different reviewer that scores against no threshold and can attest nothing. Do NOT use for an ad-hoc read of a diff where no gate or attestation is wanted (that is the built-in `/code-review`), nor to create a gate that does not exist yet (`review:setup`).",
       "category": "quality",
       "purpose": "Routes an agent reaching for the review gate to the /review COMMAND, because reaching for it as a skill silently runs a different reviewer that cannot attest.",
@@ -780,32 +780,34 @@
           "network",
           "git"
         ],
-        "notes": "The page itself only routes, but routing is its whole job and the destination mutates. Following it to completion runs commands/review.md, which writes the diff to a file and calls the network (npx bladeforge-review-harness) on EVERY invocation, and on an all-pass commits the attestation store with `git add -A .review/ && git commit`. Tagged for what it leads to when used fully, not for the page's own inertness \u2014 under-tagging a mutation reached through one hop of indirection is exactly the disclosure a reader acts on."
+        "notes": "The page itself only routes, but routing is its whole job and the destination mutates. Following it to completion runs commands/review.md, which writes the diff to a file, runs model sessions (the lenses), and on an all-pass commits the attestation store with `git add -A .review/ && git commit`. Tagged for what it leads to when used fully, not for the page's own inertness \u2014 under-tagging a mutation reached through one hop of indirection is exactly the disclosure a reader acts on."
       },
       "hooks": [
         "PreToolUse",
-        "SessionStart"
+        "SessionStart",
+        "UserPromptSubmit"
       ]
     },
     {
       "name": "review:setup",
       "plugin": "review",
-      "plugin-version": "2.11.8",
-      "activates-when": "Install and target the pre-push review framework in a repo. Use when a repo has the review plugin but no .claude/review.config.json, when the user asks to set up the review gate / pre-push review / secret-scan CI, or when adopting the /review system in a new project.",
+      "plugin-version": "2.11.9",
+      "activates-when": "Install, target or update the pre-push review framework in a repo. Use when a repo has the review plugin but no .claude/review.config.json, when the user asks to set up the review gate / pre-push review / secret-scan CI, when adopting the /review system in a new project, or when the review plugin was updated and its configuration needs explaining and choosing \u2014 the new settings since the project set it up, what delivery local versus pr means. Do NOT use to run a review on a branch or attest one (that is the /review command).",
       "category": "quality",
-      "purpose": "Install and tailor the pre-push review framework (eight reviewer agents, five enabled by default, /review, secret-scan + attestation gate) into a target repo.",
-      "best-for": "A repo that has the review plugin enabled but no .claude/review.config.json yet, and wants the pre-push review gate adopted and tuned to its stack \u2014 including deciding which of the eight bundled lenses it has a subject for.",
+      "purpose": "Install, tailor or update the review (nine reviewer lenses, six on by default, a background review after push, /review, secret scan + attestation) in a target repo.",
+      "best-for": "A repo that has the review plugin enabled but no .claude/review.config.json yet, and wants the pre-push review gate adopted and tuned to its stack \u2014 including deciding which of the nine bundled lenses it has a subject for.",
       "needs": [],
       "changes": {
         "tags": [
           "files",
           "network"
         ],
-        "notes": "Walks the adopter through running bootstrap.sh/install.sh (fetched via `gh api` over the network), which write .husky/pre-push, .github/workflows/review-gate.yml, the config schema, and a seeded .claude/review.config.json into the target repo, and merge the marketplace + plugin entry into the repo's committed .claude/settings.json. No harness is vendored \u2014 the gate is the published bladeforge-review-harness npm package, run via `npx \u2026@latest`. The skill itself then hand-edits .claude/review.config.json \u2014 the per-agent skills/rules/pairedDocs/extensionSkill, plus the top-level gates array that wires the repo's own attestation-blocking oracle command \u2014 to tailor it to the project.\n"
+        "notes": "Walks the adopter through running bootstrap.sh/install.sh (fetched via `gh api` over the network), which creates only what does not exist yet \u2014 a seeded .claude/review.config.json and the config schema \u2014 and prints the hook, CI, settings and MCP lines for the project to wire in itself; it changes no existing file. The harness is the plugin's own bin/harness.mjs. The skill itself then hand-edits .claude/review.config.json \u2014 the per-agent skills/rules/pairedDocs/extensionSkill, plus the top-level gates array that wires the repo's own attestation-blocking oracle command \u2014 to tailor it to the project.\n"
       },
       "hooks": [
         "PreToolUse",
-        "SessionStart"
+        "SessionStart",
+        "UserPromptSubmit"
       ]
     },
     {
