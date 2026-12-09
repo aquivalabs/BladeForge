@@ -92,6 +92,16 @@ const guardSays = ({ cwd, findings }) => {
   const outside = mkdtempSync(join(tmpdir(), 'lens-outside-'));
   writeFileSync(join(outside, 'review-security.md'), 'a branch picks its own judge');
   check('lens dirs: an absolute path or ../ outside the checkout is skipped', copyProjectLenses([outside, `../${outside.split('/').pop()}`], main, agents), []);
+  {
+    // A tracked lens dir is read from the base commit, not from whatever the working tree holds.
+    const repo = mkdtempSync(join(tmpdir(), 'lens-tracked-'));
+    const sh = (command) => execFileSync('bash', ['-c', command], { cwd: repo, encoding: 'utf8' });
+    sh('git init -q && git config user.email t@example.com && git config user.name t && mkdir lenses && printf "from base" > lenses/review-billing.md && git add -A && git commit -qm base && git tag base-ref');
+    sh('printf "from another branch" > lenses/review-billing.md');
+    const into = mkdtempSync(join(tmpdir(), 'lens-into-'));
+    copyProjectLenses(['lenses'], repo, into, 'base-ref');
+    check('lens dirs: a tracked dir is read from the base, not the working tree', readFileSync(join(into, 'review-billing.md'), 'utf8'), 'from base');
+  }
   check(
     'lens dirs come from the base config, not the branch',
     trustedCommands({ lensDirs: ['.git/local-review/lenses'] }, { lensDirs: ['../elsewhere'] }).lensDirs,
