@@ -41,3 +41,4 @@ jobs:
         run: |
           node plugins/git/hooks/tests/checkout-guard.test.mjs
           node plugins/git/hooks/tests/checkout-guard.session.test.mjs
+          node plugins/git/hooks/tests/hookspath-check.test.mjs
