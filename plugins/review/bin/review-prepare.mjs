@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Gathers the inputs of one review run in the current checkout and writes the run copy of workflow.js,
 // so a model session only has to invoke it (RMA-16). The same steps /review takes by hand (review.md
-// steps 1–3): review-info, the diff, the secret scan, the lens checks and the repo gates, run-copy.
+// steps 1–3): the base and hash, the diff, the secret scan, the lens checks and the repo gates, run-copy.
 // Checks and gates get REVIEW_CHANGED_FILES (a file listing the changed paths) and REVIEW_BASE, so they
 // can run only the tests the change touches; the full suite stays the repository's CI check.
 // Everything it writes goes under .review/tmp/, inside the checkout, where a read-only lens may look.
@@ -9,13 +9,13 @@
 // Usage: node review-prepare.mjs   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { computeReviewHash, getCumulativeDiff, loadConfig, resolveBase, scanForSecrets } from './harness.mjs';
 
-const HARNESS = 'bladeforge-review-harness@0.3.2';
 const TAIL_LINES = 60;
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
@@ -38,45 +38,65 @@ export function findWorkflowDir(root = process.cwd(), home = homedir()) {
   return join(home, '.claude', 'plugins', 'marketplaces', market, 'plugins', 'review-workflow');
 }
 
-/** review-info's config, with every per-lens key the workflow judges by taken back from the project's
- * file: a harness that dropped an unknown key would otherwise quietly put a safety lens back on major. */
-export function mergeConfig(info, raw, hasContract = () => true) {
-  const rawAgents = new Map((raw.agents || []).map((agent) => [agent.name, agent]));
-  const agents = (info.agents || []).map((agent) => {
-    const own = rawAgents.get(agent.name) || {};
-    return {
-      ...agent,
-      blocking: own.blocking ?? agent.blocking,
-      blockAt: own.blockAt ?? agent.blockAt,
-      samples: own.samples ?? agent.samples,
-      model: own.model ?? agent.model,
-    };
-  });
-  // Lenses on by default that the pinned harness does not know yet: every project gets them on its next
-  // review, with no config edit, and turns one off with { "name": ..., "enabled": false }. Only once the
-  // reviewer's clone holds the lens's contract: a stale clone would dispatch a lens with no instructions.
-  for (const lens of BUILT_IN_LENSES) {
-    if (!agents.some((agent) => agent.name === lens.name) && hasContract(lens.name)) {
-      agents.push({ ...lens, ...rawAgents.get(lens.name) });
-    }
-  }
-  return { ...info, agents };
-}
-
-/** The commands a review runs unattended — lens `checks` and repo `gates` — come from the base's config,
- * which review already accepted, never from the branch under review: a branch could otherwise make the
- * job run anything on the machine that pushed it. A changed check takes effect from the next PR on. Only
- * when the base has no config yet (first adoption) do the branch's own commands run. */
+/** What a review runs or obeys unattended — lens `checks`, repo `gates`, and the project's own lens
+ * contracts (`lensDirs`) — comes from the base's config, which review already accepted, never from the
+ * branch under review: a branch could otherwise run anything on the pushing machine, or pick the
+ * contracts that judge it. A change takes effect from the next PR on. Only when the base has no config
+ * (first adoption, or a config kept out of git) does the project's own file decide. */
 export function trustedCommands(baseRaw, raw) {
   const source = baseRaw || raw;
   return {
     checks: new Map((source.agents || []).map((agent) => [agent.name, agent.checks || []])),
     gates: source.gates || [],
+    lensDirs: source.lensDirs || [],
   };
 }
 
-/** RMA-511: the correctness lens walks each changed method; it runs on opus. */
-export const BUILT_IN_LENSES = [{ name: 'correctness', enabled: true, model: 'opus', skills: [], rules: [], pairedDocs: [] }];
+/** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
+ * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
+ * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
+export function copyProjectLenses(dirs, mainRoot, agentsDir, base = null) {
+  const names = [];
+  for (const dir of dirs || []) {
+    const from = resolve(mainRoot, dir);
+    // Inside the main checkout only: no absolute path, no climbing out with ../.
+    const inside = relative(mainRoot, from);
+    if (isAbsolute(dir) || inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
+      console.error(`review-prepare: WARNING — lens dir ${dir} is outside the checkout; skipped`);
+      continue;
+    }
+    // A dir git tracks is read from the base, like the list itself: the main checkout's working tree may
+    // be on any branch. An untracked dir (a private one under .git/) is the project's own file on disk.
+    const tracked = base ? lensFilesAt(base, inside, mainRoot) : [];
+    if (tracked.length) {
+      for (const file of tracked) {
+        writeFileSync(join(agentsDir, file), execFileSync('git', ['-C', mainRoot, 'show', `${base}:${inside}/${file}`], { encoding: 'utf8' }));
+        names.push(file.slice('review-'.length, -'.md'.length));
+      }
+      continue;
+    }
+    if (!existsSync(from)) {
+      console.error(`review-prepare: WARNING — lens dir ${dir} not found at ${from}`);
+      continue;
+    }
+    for (const file of readdirSync(from).filter((entry) => /^review-.+\.md$/.test(entry))) {
+      copyFileSync(join(from, file), join(agentsDir, file));
+      names.push(file.slice('review-'.length, -'.md'.length));
+    }
+  }
+  return names;
+}
+
+/** The `review-<name>.md` files git tracks under `dir` at `ref`; none when the dir is untracked there. */
+function lensFilesAt(ref, dir, cwd) {
+  try {
+    return execFileSync('git', ['-C', cwd, 'ls-tree', '--name-only', `${ref}:${dir}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n')
+      .filter((entry) => /^review-.+\.md$/.test(entry));
+  } catch {
+    return [];
+  }
+}
 
 /** "The reviewer is main's copy" holds only while the local marketplace clone is current: fetch it and
  * fast-forward a clean clone on main, as /plugin marketplace update would. A clone that cannot be
@@ -117,10 +137,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const tmp = resolve('.review', 'tmp');
   mkdirSync(tmp, { recursive: true });
 
-  const info = JSON.parse(execFileSync('npx', ['-y', '-p', HARNESS, 'review-info'], { encoding: 'utf8' }));
-  const scan = spawnSync('npx', ['-y', '-p', HARNESS, 'review-gate', '--secrets-only', '--base', info.base], { encoding: 'utf8' });
-  if (scan.status !== 0) {
-    console.error(tail(`${scan.stdout}${scan.stderr}`));
+  const info = { base: resolveBase(), hash: computeReviewHash(), config: loadConfig() };
+  const secrets = scanForSecrets(getCumulativeDiff(info.base), info.config.secretAllowlist);
+  if (secrets.length) {
+    for (const finding of secrets) console.error(`review-prepare: possible secret (${finding.pattern}) at ${finding.file}:${finding.line}`);
     process.exit(3);
   }
 
@@ -141,7 +161,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
   const rawConfigPath = resolve('.claude', 'review.config.json');
   const raw = JSON.parse(readFileSync(rawConfigPath, 'utf8'));
-  const config = mergeConfig(info.config, raw, (name) => existsSync(join(agentsSource, `review-${name}.md`)));
+  const config = info.config;
   let baseRaw = null;
   try {
     baseRaw = JSON.parse(git('show', `${info.base}:.claude/review.config.json`));
@@ -158,6 +178,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
   const agentsDir = join(tmp, 'agents');
   cpSync(agentsSource, agentsDir, { recursive: true });
+  const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
+  for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir, info.base)) console.error(`review-prepare: project lens ${name}`);
   const args = {
     base: info.base,
     hash: info.hash,

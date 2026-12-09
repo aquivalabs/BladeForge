@@ -7,8 +7,8 @@ changes:
   tags: [files, network, git]
   notes: >-
     The page itself only routes, but routing is its whole job and the destination mutates. Following
-    it to completion runs commands/review.md, which writes the diff to a file and calls the network
-    (npx bladeforge-review-harness) on EVERY invocation, and on an all-pass commits the attestation
+    it to completion runs commands/review.md, which writes the diff to a file, runs model sessions (the
+    lenses), and on an all-pass commits the attestation
     store with `git add -A .review/ && git commit`. Tagged for what it leads to when used fully,
     not for the page's own inertness — under-tagging a mutation reached through one hop of
     indirection is exactly the disclosure a reader acts on.

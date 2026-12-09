@@ -10,6 +10,8 @@ on:
       - "plugins/review-workflow/**"
       - "plugins/review/bin/**"
       - "plugins/review/hooks/**"
+      - "plugins/review/install.sh"
+      - "plugins/review/install.test.sh"
       - "plugins/git/hooks/**"
       - "scripts/review-outcomes.mjs"
       - ".github/workflows/review-workflow-tests.yml"
@@ -33,7 +35,10 @@ jobs:
         run: |
           node plugins/review/bin/tests/review-bin.test.mjs
           node plugins/review/hooks/tests/session-check.test.mjs
+          node plugins/review/hooks/tests/session-results.test.mjs
+          bash plugins/review/install.test.sh
       - name: Run the checkout guard's tests
         run: |
           node plugins/git/hooks/tests/checkout-guard.test.mjs
           node plugins/git/hooks/tests/checkout-guard.session.test.mjs
+          node plugins/git/hooks/tests/hookspath-check.test.mjs

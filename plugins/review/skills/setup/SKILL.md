@@ -1,54 +1,106 @@
 ---
-description: Install and target the pre-push review framework in a repo. Use when a repo has the review plugin but no .claude/review.config.json, when the user asks to set up the review gate / pre-push review / secret-scan CI, or when adopting the /review system in a new project.
+description: Install, target or update the pre-push review framework in a repo. Use when a repo has the review plugin but no .claude/review.config.json, when the user asks to set up the review gate / pre-push review / secret-scan CI, when adopting the /review system in a new project, or when the review plugin was updated and its configuration needs explaining and choosing — the new settings since the project set it up, what delivery local versus pr means. Do NOT use to run a review on a branch or attest one (that is the /review command).
 ---
 
 # Review framework setup
 
-Installs the stack-agnostic review gate (eight reviewer agents + `/review` + secret-scan + attestation)
-into the current repo and tailors it to the project.
+Installs the stack-agnostic review (nine reviewer lenses + `/review` + a background review after push +
+secret scan + attestation) into the current repo, tailors it to the project, and walks an existing
+project through settings a plugin update added.
 
 ## Contract
 
-**In:** a repo that carries the review plugin but has no `.claude/review.config.json`, or a request to
-set up the review gate / pre-push review / secret-scan CI.
+**In:** a repo that carries the review plugin but has no `.claude/review.config.json`; or one whose
+config predates the installed plugin (the session-start hint names the new settings); or a request to
+set up or update the review.
 
-**Out:** the review framework is installed and TARGETED at this repo — `review.config.json` seeded and
-tailored, only the lenses the repo has a subject for enabled, the pre-push hook wired and actually
-rejecting a push with no valid attestation. The checkable expectations are in `evals/rubric.json`.
+**Out:** the person knows what the review will do, and `.claude/review.config.json` holds THEIR answer to
+every setting it covers — tailored lenses, the shape they chose (background or manual, results in the
+PR or only locally) — and `configuredFor` set to the installed plugin version. Nothing else in the
+project changed. The checkable expectations are in `evals/rubric.json`.
 
 ---
 
 ## When to offer
 
-If the current repo has NO `.claude/review.config.json` and the user is starting review/quality work,
-offer to set it up: *"This repo has no review config — want me to install the pre-push review gate
-(local husky + CI secret scan) and target it to this project?"* Only proceed on a yes.
+- No `.claude/review.config.json` and the user starts review/quality work: *"This repo has no review
+  config — want me to install the review and set it up with you?"* Only on a yes.
+- The session-start hint said "new settings since this project last set up the review", or the user asks
+  what changed: go to **Update** below.
 
-## Install (one command)
+## First, say what will happen
 
-From the root of the target repo, with no prior setup (needs the GitHub CLI, `gh auth login`):
+Before any question, tell the person in plain words (adapt to their answers later):
+
+- After each push to a branch that has an open pull request, a review runs **in the background on their
+  own machine** — the push itself does not wait. Several reviewer agents read the change; it takes about
+  5–10 minutes and costs model tokens on their account (one reviewer, `correctness`, runs on opus).
+- If they add it to their status line (question 7), it shows there while it runs, and the result
+  appears in their next message to Claude Code; the full log is in `<git-common-dir>/review/<branch>.log`.
+- With the default delivery, the review adds commits to their branch (an attestation, a journal, and
+  fixes it made itself) and comments on the pull request; a pull request needs a passing review to merge
+  if the project adds the CI check. With `local`, nothing of this leaves their machine.
+- It changes none of the project's hooks, settings or CI; it prints what to add, and they decide.
+
+## Ask, one question at a time
+
+Read each setting's `x-explain` from `review.config.schema.json` (beside this skill's plugin) and ask in
+those words, with the default first. One question, wait, then the next:
+
+1. **When** — `trigger`: background after a push to a PR (default), after every push, or only manually.
+2. **Where the result goes** — `delivery`: in the branch and the PR (default) or only on this machine.
+3. **What it checks** — the stack questionnaire under *Tailor the config*; then each lens's subject.
+4. **How strict** — `blockAt` per lens, only if the defaults do not fit; `samples` where a miss is costly.
+5. **Cost** — `budget.perRunUsd`, `budget.jobMinutes`; `model` for a lens if they want it cheaper.
+6. **Their own reviewers** — `lensDirs`, if the project keeps private lens contracts.
+7. **Progress in the status line** — a personal choice, not the project's: a running review shows as
+   `⚙ review <branch> · run 1/3 · reviewing … · 3 min`, the log path in the beacon. On a yes, wire
+   `templates/statusline-review.sh` (beside this plugin) into THEIR `~/.claude/settings.json`: as the
+   `statusLine` command when they have none, or as one line called from the status-line script they
+   already have. It is their file — change it only with that yes, and show the change.
+
+Write only `.claude/review.config.json`, with their answers, and `configuredFor` = the installed plugin
+version (`.claude-plugin/plugin.json` of the review plugin). Leave unasked keys at their defaults.
+
+## Update
+
+An existing config: read its `configuredFor` (missing means never walked through: every setting is new). In the schema, the keys whose
+`x-since` is newer are the ones to explain and ask about — top-level and per lens. Say what each one
+does in its `x-explain` words, ask, write the answers, keep every other value as it is, and set
+`configuredFor` to the installed version. A key the schema marks newer in a later release is asked the
+same way: nothing in this skill names the keys, so a new setting needs no change here. If their status
+line does not show the review yet, offer question 7 too.
+
+## Install
+
+From the root of the target repo (needs the GitHub CLI, `gh auth login`):
 
 ```bash
 bash <(gh api repos/aquivalabs/BladeForge/contents/plugins/review/bootstrap.sh -H "Accept: application/vnd.github.raw")
 ```
 
-`bootstrap.sh` shallow-clones this marketplace and runs `install.sh` against the repo. If the plugin is
-already installed, you can run its installer directly instead: `bash "${CLAUDE_PLUGIN_ROOT}/install.sh"`.
+`bootstrap.sh` shallow-clones this marketplace and runs `install.sh` against the repo; with the plugin
+installed, run it directly: `bash "${CLAUDE_PLUGIN_ROOT}/install.sh"`.
 
-This installs ONLY thin wiring — NO vendored harness. It writes `.husky/pre-push`,
-`.github/workflows/review-gate.yml`, `.claude/review.config.schema.json`, and a seeded
-`.claude/review.config.json` (only if absent — an existing one is never clobbered). It also **merges**
-the marketplace + `review@<marketplace>` into the repo's committed `.claude/settings.json`, so teammates
-get the plugin on a one-time trust/approve prompt. The gate itself is the published
-`bladeforge-review-harness` npm package, fetched + run via `npx …@latest` (no `scripts/review/` in the
-repo; upgrades arrive from npm automatically).
+**The installer changes nothing the project already has.** It creates only what does not exist yet and
+the review needs locally — `.claude/review.config.json` (a starter) and `.claude/review.config.schema.json`
+— and prints the rest for the project to wire in itself: the pre-push hook lines, the CI check to copy
+from `templates/review-gate.yml`, the `.claude/settings.json` entries, and in a Salesforce project the
+salesforce-dx MCP server. Hooks, settings and CI are the project's own; the plugin never edits them.
 
 ## Finish the setup
 
-1. **Enable husky** (once per repo): `npm i -D husky && npx husky init` — then ensure `.husky/pre-push`
-   is the one the installer wrote (re-copy if `husky init` overwrote it).
-2. **CI base branch:** the workflow uses `origin/main`; if the repo's default branch differs, edit
-   `--base` in `.github/workflows/review-gate.yml`.
+Ask which shape the project wants, then wire only that:
+
+1. **Background (default).** Add the two printed lines to the pre-push hook the repo actually runs
+   (`git rev-parse --git-path hooks/pre-push` names it; husky, a `core.hooksPath` dir, or `.git/hooks`):
+   the secret scan blocks the push, and the full review runs after it on the developer's machine, for a
+   branch with an open PR. Needs `gh` logged in.
+2. **Manual and blocking.** Keep a hook that runs `harness.mjs gate` (no `--secrets-only`), so a push
+   waits for a passing `/review`; set `"trigger": "manual"` in the config.
+
+For the attestation at merge, the project adds the CI check itself from `templates/review-gate.yml`
+and makes it a required check; it compares against the PR's base branch.
 
 ## Tailor the config
 
@@ -72,9 +124,10 @@ After wiring from the answers, REMIND the adopter to add their PROJECT-LOCAL ski
 `.claude/skills/`, hyphen ids) on top — those encode repo-specific rules a generic map can't know.
 
 For anything the questionnaire doesn't cover, hand-edit `.claude/review.config.json`
-(schema: `./review.config.schema.json`). **Eight agents ship built in.** Five are general and the
-harness enables them by default — `craft`, `architecture`, `tests`, `docs`, `security`. Three are for
-repositories that publish skills and must be enabled deliberately:
+(schema: `./review.config.schema.json`). **Nine lenses ship built in.** Six are on by default —
+`craft`, `architecture`, `tests`, `docs`, `security`, and `correctness` (runs on opus; walks each
+changed method through every state it can reach). Three are for repositories that publish skills and
+must be enabled deliberately:
 
 | lens | judges | enable when |
 |---|---|---|
@@ -82,85 +135,62 @@ repositories that publish skills and must be enabled deliberately:
 | `leak` | a real class, org, person or path from a work codebase reaching a published repository | the repo is published, or may be |
 | `security-scan` | a skill unsafe to whoever installs it — the eight-point checklist (injection, exfiltration, secrets, dangerous commands, obfuscation, external fetches, credential access, privilege escalation) | the repo publishes skills that run on other machines |
 
-A repo may still add its own by dropping a `plugins/review/agents/review-<name>.md` contract beside
-them and naming it in `agents`. For each agent, fill in what is project-specific; anything omitted
-falls back to sane defaults:
+A project adds its own lens by keeping `review-<name>.md` contracts in a directory named in `lensDirs`
+(inside the repo, e.g. `.git/local-review/lenses`) and naming the lens in `agents`; a contract with a
+built-in's name replaces it for this project. For each agent, fill in what is project-specific:
 
-- **checks** — deterministic commands `/review` runs once per round and hands to the lens as
-  machine-verified facts, e.g. `{"name": "docs-check", "command": "python3 scripts/docs-check.py"}`
-  on the docs lens. Wire the repo's own gate scripts here rather than letting the lens re-derive
-  their verdicts by reading — measured: a docs lens spent 25 tool calls re-proving what the repo's
-  paired-doc script decides in seconds. A failing check is evidence the lens weighs, never a gate.
-  The second shape worth wiring on the docs lens is a **self-consistency script** for a large
-  design document — one that recomputes every count the prose states from the data it summarises
-  and scans for vocabulary a decision retired; without it, a docs lens finds that class two lines
-  at a time, one round each (measured: eight attempts on one change set).
-- **skills** — project skill ids that encode its rules; the agent loads each. Discover from the repo's
-  CLAUDE.md / available skills.
+- **blockAt** — the lowest severity that fails the lens: `major` by default, `minor` for the safety
+  lenses (`leak`, `security`, `security-scan`). Set it only to change that; `blocking: false` makes a
+  lens advisory. A finding blocks only with a `file:line` and evidence.
+- **samples** — `2` runs the lens twice and judges the union; worth it where a miss is costly.
+- **model** — `opus`, `sonnet` or `haiku`; `sonnet` when unset (except `correctness`, on opus).
+- **checks** — deterministic commands run once per review and handed to the lens as machine-verified
+  facts, e.g. `{"name": "docs-check", "command": "python3 scripts/docs-check.py"}` on the docs lens.
+  They get `REVIEW_CHANGED_FILES` and `REVIEW_BASE` and should run only what the change touches; the
+  whole suite is the repo's own CI check. A failing check is evidence the lens weighs, never a gate.
+  A **self-consistency script** for a large design document — one that recomputes every count the prose
+  states and scans for vocabulary a decision retired — saves a docs lens finding that class two lines
+  at a time (measured: eight rounds on one change set).
+- **skills** — project skill ids that encode its rules; the lens loads each.
 - **rules** — deterministic `{id, pattern, severity}` greps (forbidden patterns, required namespaces).
-- **pairedDocs** (docs agent) — `{code, doc, severity}` map: when code matching `code` changes, `doc`
-  must change too. Derive from the repo's doc/skill-sync conventions.
-- **extensionSkill** — only when a rule is too complex for the fields above: point at a prose skill that
-  spells it out (the escape hatch).
+- **pairedDocs** (docs lens) — `{code, doc, severity}`: when code matching `code` changes, `doc` must too.
 
-**`gates` (top-level, not per-agent)** — the deterministic oracle layer, the sibling of `agents`. Each
-gate is `{"name": "...", "command": "..."}` — the repo's OWN gate the push already trusts (`bash
-scripts/eval-gate.sh`, a typecheck, the test suite). `/review` runs each over the change set and a
-non-zero exit REFUSES the attestation outright, like the secret scan, whatever the lens verdicts. This
-is the difference between a lens's soft `checks` (evidence to weigh) and a hard `gate` (a verdict): wire
-the same command your pre-push hook / CI runs here, so the review can never attest a diff the push then
-rejects. Omit `gates` entirely if the repo has no such oracle.
+**`gates` (top-level)** — the repo's own deterministic oracle (`bash scripts/eval-gate.sh`, a typecheck,
+the affected tests): a non-zero exit refuses the attestation outright, like the secret scan. Wire the
+same command the push or CI already trusts, so the review never attests a diff that is then rejected.
 
-Keep thresholds at defaults (craft 7, architecture 8, tests 7, docs 8, security 9) unless the
-project wants a different bar; an agent a repo adds itself picks its own.
+`checks`, `gates` and `lensDirs` are read from the base branch's config, never the branch under review,
+so a branch cannot choose what runs or what judges it; a change to them takes effect from the next PR.
 
-**A built-in you do not want must be switched off explicitly.** The harness merges all five into
-every config, and a missing `enabled` field counts as ON — so naming three agents yields eight, and
-the extra runs cost an agent each with nothing in their subject to judge. Write
-`{"name": "tests", "enabled": false, "threshold": 7, "skills": []}` for each one the repo has no
-subject for.
+Background-review keys: `trigger` (`pr` default, `push`, `manual`), `delivery` (`pr` default; `local`
+keeps everything on the machine — no commit, push, PR comment or fixer round — and reports into the
+session), `base` (else the PR's base branch, else `main`), `skipBranches` (globs never reviewed besides
+the default branch), `budget` (`perRunUsd`, `jobMinutes`), `fixer` (`maxLinesPerFinding`,
+`protectedPaths`). `threshold` is ignored since RMA-16.
 
-After editing, run `/review` to confirm the gate runs end-to-end.
+**A built-in you do not want must be switched off explicitly** — a missing `enabled` counts as ON:
+`{"name": "tests", "enabled": false}` for each one the repo has no subject for.
+
+After editing, run `/review` to confirm the review runs end-to-end.
 
 ## What `.review/` holds
 
-Two content-addressed stores, both committed on the branch by `/review` and never edited by hand:
-`attestations/<diffHash>.json` — one per reviewed diff; `review-attest` prunes only the branch's own
-stale ones and keeps every file the base tracks — and `lens-stats/<diffHash>.jsonl` — one per judged
-hash, one line per dispatched lens per round; the non-redundancy record and the source of `attempt`.
-One file per hash is what lets two branches never touch the same path, so the store merges without
-conflicts. A repo that still carries the older single log `.review/lens-stats.jsonl` keeps it as an
-archive — nothing appends to it any more — and adds `.review/lens-stats.jsonl merge=union` to
-`.gitattributes` for the branches created before the switch, which still append to it until they merge.
+Content-addressed stores, committed on the branch (with `delivery: "pr"`), never edited by hand:
+`attestations/<diffHash>.json` — one per reviewed diff; `lens-stats/<diffHash>.jsonl` — one line per
+dispatched lens, the non-redundancy record; and `outcomes/<branch>.jsonl` — what became of each finding
+(`scripts/review-outcomes.mjs` in the marketplace reads it). One file per hash or branch is what lets two
+branches never touch the same path. `.review/tmp/` is scratch and stays out of git.
 
 ## Compatibility with older installs
 
-The floor for this setup is `review@1.6.0`.
+**Update the plugin first, then edit the config.** A config naming `conventions` or `scavenger`, or
+carrying `zones`, is from before `review@1.6.0`: rename `conventions` to `craft`, delete `scavenger`
+and every `zones` array, and add `review-workflow@<marketplace>` to `enabledPlugins` beside `review`.
+**Plugin pins are per project:** `/plugin update review` updates the project the session is open in
+only (`~/.claude/plugins/installed_plugins.json` has one entry per project path).
 
-**Update the plugin first, then edit the config — never the other way round.** Below the floor, a
-zoneless config does not fail loudly. It fails silently and green, which is the worst shape a gate
-can fail in. The pre-1.6 command dispatches a lens only when a changed file matches one of its
-`zones` globs, so a config with no `zones` on any agent matches nothing, ever: every lens is skipped,
-each is carried at PASS 10, the secret scan is the only check that really runs, the overall verdict
-comes back PASS, and the command writes and commits an attestation over a diff nobody reviewed.
-Measured on a real repository, not reasoned about.
-
-**Plugin pins are per project.** `/plugin update review` updates the project the session is open in
-and no other. A second repository sharing the same marketplace keeps its old pin until someone opens
-a session there and updates it. So the order above is per repository, not per marketplace: check the
-pin in the repository you are about to migrate. `~/.claude/plugins/installed_plugins.json` records
-one entry per project path, with its version.
-
-A config naming `conventions`, `scavenger`, or carrying a `zones` array is deprecated once the
-plugin is at or above the floor: the plugin dispatches whatever the config names, and a name with no
-agent file behind it fails that lens's dispatch and reports a FAIL for it. That is the graceful case,
-and it only holds above the floor.
-
-The migration is four edits: rename `conventions` to `craft`; delete the `scavenger` entry; delete
-every `zones` array; and — in a different file, `.claude/settings.json` — add
-`review-workflow@<marketplace>` to `enabledPlugins` beside `review`. Enabling does not fetch, so the
-plugin update is still a separate step and still comes first.
-
+A hook from before RMA-16 runs the full `review-gate` and blocks every push until a manual `/review`;
+the review plugin says so at session start, with the line to swap in for the background review.
 
 ---
 
@@ -168,12 +198,12 @@ plugin update is still a separate step and still comes first.
 
 1. `.claude/review.config.json` exists and names only the lenses this repo has a subject for — a
    built-in lens with no subject here is disabled explicitly, not left implicitly on.
-2. The config is TAILORED to the repo (thresholds, `pairedDocs`, skills), not the seeded template
-   verbatim.
-3. The pre-push hook is wired and a push with no valid attestation is actually rejected — installed is
-   not the same as working; prove it once.
-4. The secret-scan / CI gate is wired where the repo runs CI.
-5. If the repo has its own deterministic oracle (`eval-gate`, a typecheck, the test suite), it is
-   wired into the top-level `gates` array so a failing run refuses attestation — or `gates` is
-   deliberately omitted because the repo has none.
+2. The config is TAILORED to the repo (`blockAt` where the default does not fit, `pairedDocs`, skills),
+   not the seeded template verbatim.
+3. The shape the project chose is wired and proven once: with the background review, a push to a branch
+   with an open PR starts a job (`<git-common-dir>/review/<branch>.log`); with the manual one, a push
+   with no valid attestation is refused.
+4. If the project wants the attestation at merge, its CI runs the check from `templates/review-gate.yml`.
+5. If the repo has its own deterministic oracle, it is wired into `gates` — or `gates` is deliberately
+   omitted because the repo has none.
 6. Any line fails? Fix it and re-check. Full expectations → `evals/rubric.json`.

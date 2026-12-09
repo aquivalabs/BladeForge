@@ -19,7 +19,7 @@ whatever directory the session is in.
 
 ## Step 0 — already green?
 
-Run `npx -y -p bladeforge-review-harness@0.3.2 review-info`. If `.review/attestations/<hash>.json`
+Run `node ${CLAUDE_PLUGIN_ROOT}/bin/harness.mjs info`. If `.review/attestations/<hash>.json`
 exists for its `hash` with `overall: "PASS"`, this exact diff is already reviewed: say so and stop.
 
 ## Step 1 — the inputs
@@ -84,7 +84,7 @@ only the cited line, then run `/review` again: every run is a full round.
 Before any other edit, write and commit the attestation:
 
 1. Build `{"<lens>": {"score": N, "verdict": "PASS"}, …}` from `perAgent` and run
-   `npx -y -p bladeforge-review-harness@0.3.2 review-attest '<that JSON>'`.
+   `node ${CLAUDE_PLUGIN_ROOT}/bin/harness.mjs attest '<that JSON>'`.
 2. `git add -A .review/ && git commit -m "chore: review attestation"`.
 
 Any edit between the green verdict and this commit changes the diff hash and voids the review.

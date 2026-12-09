@@ -1,7 +1,7 @@
 name: review-gate
 # The /review attestation is required here, on the PR, before merge — not at push (RMA-501).
-# A PR passes when .review/attestations/ holds a PASS for its diff against main, and the
-# secret scan is clean. Published harness, fetched by npx; nothing vendored.
+# A PR passes when .review/attestations/ holds a PASS for its diff against its base, and the
+# secret scan is clean. The harness is the review plugin's own (RMA-513).
 on:
   pull_request:
     branches: [main]
@@ -20,4 +20,4 @@ jobs:
         with:
           node-version: 22
       - name: Attestation for this diff + secret scan
-        run: npx -y -p bladeforge-review-harness@0.3.2 review-gate --base origin/main
+        run: node plugins/review/bin/harness.mjs gate --base "origin/${{ github.base_ref }}"

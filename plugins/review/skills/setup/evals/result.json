@@ -1,157 +1,230 @@
 {
+  "acceptance": null,
   "trigger": {
     "skill": "setup",
-    "measured_at": "2026-09-04T09:38:47",
-    "model": "sonnet",
-    "runs_per_query": 3,
-    "best_score": "12/12",
-    "accuracy": 1.0,
+    "measured_at": "2026-12-09T08:33:54",
+    "model": "claude-opus-5-5",
+    "runs_per_query": 5,
+    "best_score": "85/85",
+    "accuracy": 1,
     "baseline_accuracy": null,
-    "description_hash": "b12e962bb7c198abfaed79ccfc68c60007bb42643d07b0f7957663926e10350d",
-    "queryset_hash": "9bff1d7dda09542141cec98765791b05639e69844f8a7d21b06e03b20b2e230a",
+    "description_hash": "25af37f2fd59cc93c724a2b7407e129ac78472bbf476723519eb4f01265497e8",
+    "queryset_hash": "eb04a69baf1d090bfae6198861d9750f714fb9207be37b137a491454f53ca017",
     "eval_type": "description-triggering",
-    "method": "score-description.py: the skill is installed as a real .claude/skills/<name>/ and each query runs as a nested `claude -p`; a query counts as TRIGGERED when the Skill tool fires for it anywhere in the turn.",
+    "runner": "scripts/hillclimb/trigger-runner.mjs",
+    "environment": "isolated",
+    "flow_variant": "v1",
+    "cases": 17,
+    "train": {
+      "cases": 11,
+      "rows": 55,
+      "mean": 1,
+      "ci_half_width": 0.135
+    },
+    "test": {
+      "cases": 6,
+      "rows": 30,
+      "mean": 1,
+      "ci_half_width": 0.183
+    },
+    "method": "trigger-runner.mjs: the description is copied verbatim into a probe skill in a fresh project, and each query runs as a nested `claude -p` with no user settings, plugins, hooks or MCP. A run counts as TRIGGERED only when the Skill tool fires for that probe. best_score and accuracy are over (case, rep) rows.",
     "results": [
       {
         "query": "this repo has no .claude/review.config.json yet — can you install the pre-push review gate?",
         "should_trigger": true,
-        "triggers": 3,
-        "runs": 3,
-        "trigger_rate": 1.0,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "we want to adopt the 5-agent review system in this new project, set it up for us",
         "should_trigger": true,
-        "triggers": 3,
-        "runs": 3,
-        "trigger_rate": 1.0,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "set up the secret-scan CI and husky pre-push hook for this repo",
         "should_trigger": true,
-        "triggers": 3,
-        "runs": 3,
-        "trigger_rate": 1.0,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "how do I target the review framework to this codebase and pick which skills each reviewer agent loads?",
         "should_trigger": true,
-        "triggers": 3,
-        "runs": 3,
-        "trigger_rate": 1.0,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "onboard this repo onto the org's pre-push review gate — it's greenfield, nothing configured yet",
         "should_trigger": true,
-        "triggers": 3,
-        "runs": 3,
-        "trigger_rate": 1.0,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "tailor review.config.json for a React + Node repo, wiring in the right conventions and security skills",
         "should_trigger": true,
-        "triggers": 3,
-        "runs": 3,
-        "trigger_rate": 1.0,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "run the pre-push review on my current branch before I merge",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 3,
-        "trigger_rate": 0.0,
-        "pass": true
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "the review gate flagged issues in my diff — walk me through fixing them",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 3,
-        "trigger_rate": 0.0,
-        "pass": true
-      },
-      {
-        "query": "write a brand-new skill for parsing widget import errors, where should the SKILL.md live?",
-        "should_trigger": false,
-        "triggers": 0,
-        "runs": 3,
-        "trigger_rate": 0.0,
-        "pass": true
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "sweep the app for dead code and unused exports",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 3,
-        "trigger_rate": 0.0,
-        "pass": true
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "write a brand-new skill for parsing widget import errors, where should the SKILL.md live?",
+        "should_trigger": false,
+        "triggers": 0,
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "add a loading skeleton to the DataTable component",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 3,
-        "trigger_rate": 0.0,
-        "pass": true
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "fix the failing unit test in the checkout service",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 3,
-        "trigger_rate": 0.0,
-        "pass": true
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "I just updated the review plugin — walk me through the new settings",
+        "should_trigger": true,
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "what is the difference between delivery local and pr in the review config, and which should we pick?",
+        "should_trigger": true,
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "the session says there are new review settings since we set it up — go through them with me",
+        "should_trigger": true,
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "run the review on my branch before I push",
+        "should_trigger": false,
+        "triggers": 0,
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "update the eslint config to the new flat format",
+        "should_trigger": false,
+        "triggers": 0,
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       }
     ]
   },
-  "acceptance": null,
   "security": {
     "verdict": "pass",
-    "scanned_at": "2026-09-26T05:45:00",
+    "scanned_at": "2026-12-09T09:51:19",
     "scanned_by": "cerberus:security-scan",
-    "scanned_hash": "d54762ab865edf634737260716aa1b73183a72ad0ab6c86344e564e1c1028312",
+    "scanned_hash": "b05e19db770d45e0f7bb1f5255ff61fe6a10cd8174007606dc74afe5b18cf93e",
     "checklist": [
       {
         "n": 1,
         "point": "prompt-injection",
         "verdict": "pass",
-        "note": "instructional prose for a human installing the gate; the added table cell names a lens wiring and steers no reading agent"
+        "note": "instructional prose and questions for the person installing or updating; no directive steers a reading agent"
       },
       {
         "n": 2,
         "point": "data-exfiltration",
         "verdict": "pass",
-        "note": "no data leaves the box; the skill installs config in the user’s own repo"
+        "note": "no data leaves the box; the installer now only creates two local config files and prints the rest"
       },
       {
         "n": 3,
         "point": "secret-detection",
         "verdict": "pass",
-        "note": "no key, token or credential in the material"
+        "note": "no key, token or credential; the only values are config key names and lens names"
       },
       {
         "n": 4,
         "point": "dangerous-commands",
         "verdict": "pass",
-        "note": "no command was added; the ones it prescribes are the documented installer and the review harness"
+        "note": "no destructive command; the skill writes only .claude/review.config.json with the person's own answers"
       },
       {
         "n": 5,
         "point": "obfuscation",
         "verdict": "pass",
-        "note": "plain Markdown; the change is one table cell"
+        "note": "plain Markdown and two tables; nothing encoded"
       },
       {
         "n": 6,
         "point": "external-fetches",
         "verdict": "pass",
-        "note": "the only host named is this repository’s own bootstrap URL, unchanged by this diff"
+        "note": "the only host is this repository's own bootstrap URL, unchanged; the CI example it points to clones the same public repository"
       },
       {
         "n": 7,

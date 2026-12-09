@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Review framework per-project config",
-  "description": "Targets the generic review plugin to a specific repo. Place at .claude/review.config.json. Anything omitted falls back to DEFAULT_CONFIG in the published bladeforge-review-harness package.",
+  "description": "Targets the generic review plugin to a specific repo. Place at .claude/review.config.json. Anything omitted falls back to DEFAULT_CONFIG in the review plugin's bin/harness.mjs.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -16,14 +16,18 @@
     },
     "base": {
       "type": "string",
-      "description": "Git base ref for the cumulative diff. Defaults to the branch upstream, else origin/main."
+      "description": "The branch the review compares against, as a name (`develop`) or a remote ref (`origin/develop`). The background job (RMA-519): this, else the open PR's base branch, else `main`; a manual /review: this, else the branch upstream, else origin/main.",
+      "x-since": "2.11.9",
+      "x-explain": "What your change is compared with. Unset: the pull request's target branch, else main. Set it only if your pull requests target one fixed branch the review cannot see."
     },
     "secretAllowlist": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Extra markers (matched against the secret VALUE) that suppress secret-scan false positives."
+      "description": "Extra markers (matched against the secret VALUE) that suppress secret-scan false positives.",
+      "x-since": "2.11.9",
+      "x-explain": "Text markers that are not secrets (an example key in the docs), so the secret scan does not block on them."
     },
     "agents": {
       "type": "array",
@@ -36,7 +40,9 @@
       "description": "Deterministic external oracles /review runs over the change set (e.g. the repo's own eval-gate, a typecheck, the test suite). A gate whose command exits non-zero REFUSES the attestation outright, like the secret scan — this is what keeps the review gate from attesting a diff the pre-push/CI gate then rejects. Unlike a lens's soft `checks`, a gate is hard and deterministic.",
       "items": {
         "$ref": "#/definitions/gate"
-      }
+      },
+      "x-since": "2.11.9",
+      "x-explain": "Your own commands that must pass for the review to pass (a typecheck, the tests the change touches). Read from the target branch, never from the branch under review."
     },
     "trigger": {
       "enum": [
@@ -44,7 +50,36 @@
         "push",
         "manual"
       ],
-      "description": "When a push starts the background review (RMA-16): `pr` (default) when the branch has an open PR, `push` on every branch push, `manual` never."
+      "description": "When a push starts the background review (RMA-16): `pr` (default) when the branch has an open PR, `push` on every branch push, `manual` never.",
+      "x-since": "2.11.9",
+      "x-explain": "When the review runs. \"pr\": after each push to a branch that has an open pull request, in the background, so the push itself does not wait. \"push\": after every push. \"manual\": only when you run /review yourself, and your push hook decides whether a push may go without it."
+    },
+    "delivery": {
+      "enum": [
+        "pr",
+        "local"
+      ],
+      "description": "Where the background review's result goes (RMA-518). `pr` (default): the attestation, journal and fixups are pushed to the branch and findings are commented on the PR. `local`: nothing leaves the machine — no commit, push, PR comment, label or fixer round; the attestation lands uncommitted in the pushing checkout's .review/, and the result is shown in the next prompt of a Claude Code session in the repository.",
+      "x-since": "2.11.9",
+      "x-explain": "Where the result goes. \"pr\": the review adds commits to your branch (its attestation, a journal, and the fixer's fixes) and comments on the pull request — the team sees it. \"local\": nothing leaves your machine — no commit, push or comment, no automatic fixes; the result appears in your next Claude Code session."
+    },
+    "lensDirs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Directories of the project's own lens contracts (`review-<name>.md`), relative to the main checkout and never outside it, e.g. `.git/local-review/lenses` (RMA-520). Read from the base branch's config, like checks and gates, so a branch cannot choose the contracts that judge it. A contract with a built-in lens's name replaces it for this project; a new name adds a lens, which `agents` then lists like any other.",
+      "x-since": "2.11.9",
+      "x-explain": "Folders with your own reviewer instructions (review-<name>.md), inside the repository. A file named like a built-in reviewer replaces it for this project."
+    },
+    "skipBranches": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Branch name globs a push never starts a background review for, e.g. `release/*` (RMA-516). The repository's default branch, `main` and `master` are always skipped; nothing else is unless named here.",
+      "x-since": "2.11.9",
+      "x-explain": "Branches the review never runs on, besides main/master — for example release branches you only merge into."
     },
     "budget": {
       "type": "object",
@@ -60,7 +95,9 @@
           "minimum": 1,
           "description": "Wall-clock limit of one background job."
         }
-      }
+      },
+      "x-since": "2.11.9",
+      "x-explain": "A cap per review: the most dollars one review run may spend, and the most minutes the whole background job may take before it stops."
     },
     "fixer": {
       "type": "object",
@@ -79,7 +116,13 @@
           },
           "description": "Path prefixes the fixer may never change."
         }
-      }
+      },
+      "x-since": "2.11.9",
+      "x-explain": "The automatic fixer: how many lines it may change per finding, and which folders it must never touch. It only runs with delivery \"pr\"."
+    },
+    "configuredFor": {
+      "type": "string",
+      "description": "The review plugin version whose settings this project last walked through (review:setup writes it). Settings with a newer x-since are what the session-start hint names and an update asks about. Missing: never walked through, so every setting counts as new."
     }
   },
   "definitions": {
@@ -113,7 +156,9 @@
           "description": "Reviewer id. Nine ship built in: craft, architecture, tests, docs, security are enabled by default, and correctness (on opus) is added by review-prepare to any config that does not name it; skill, leak and security-scan are for repositories that publish skills and must be enabled deliberately; others are appended."
         },
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "x-since": "2.11.9",
+          "x-explain": "false: this reviewer does not run. Built-in reviewers are on unless switched off here."
         },
         "threshold": {
           "type": "number",
@@ -129,12 +174,16 @@
             "haiku"
           ],
           "default": "sonnet",
-          "description": "Model tier this lens is dispatched on; any other value falls back to sonnet."
+          "description": "Model tier this lens is dispatched on; any other value falls back to sonnet.",
+          "x-since": "2.11.9",
+          "x-explain": "Which model this reviewer runs on: \"opus\" (most careful, most expensive), \"sonnet\" (default), \"haiku\"."
         },
         "samples": {
           "type": "integer",
           "minimum": 1,
-          "description": "How many independent times this lens is dispatched in one round (default 1); its findings are the union of all samples, the higher severity kept where two land on one location."
+          "description": "How many independent times this lens is dispatched in one round (default 1); its findings are the union of all samples, the higher severity kept where two land on one location.",
+          "x-since": "2.11.9",
+          "x-explain": "How many times this reviewer runs independently on the same change (its findings are combined). 2 catches more of what one run misses, at twice the cost."
         },
         "skills": {
           "type": "array",
@@ -183,7 +232,9 @@
         },
         "blocking": {
           "type": "boolean",
-          "description": "False makes the lens advisory — its findings are reported and journaled but never fail the review."
+          "description": "False makes the lens advisory — its findings are reported and journaled but never fail the review.",
+          "x-since": "2.11.9",
+          "x-explain": "false: this reviewer only advises and never blocks."
         },
         "blockAt": {
           "enum": [
@@ -191,7 +242,9 @@
             "major",
             "minor"
           ],
-          "description": "The lowest severity that fails this lens (default `major`). Set `minor` for a lens whose every finding must be fixed, such as leak and security-scan."
+          "description": "The lowest severity that fails this lens (default `major`). Set `minor` for a lens whose every finding must be fixed, such as leak and security-scan.",
+          "x-since": "2.11.9",
+          "x-explain": "How strict this reviewer is: the lowest severity that blocks — \"blocker\", \"major\" (default) or \"minor\" (default for the security reviewers, so every security finding blocks)."
         }
       }
     },

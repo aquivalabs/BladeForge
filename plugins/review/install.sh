@@ -1,131 +1,87 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Self-locating installer for the review framework. Run from a target repo, or pass the repo path.
+# Installer for the review framework. Run from a target repo, or pass the repo path.
 #   bash install.sh [TARGET_REPO]    (TARGET_REPO defaults to $PWD)
-# Vendors the harness + git hook + CI workflow + config schema, seeds a config, and wires the
-# marketplace + review plugin into the target repo's committed .claude/settings.json. Self-aware:
-# the marketplace name + source repo are derived from THIS plugin's own marketplace, so the same
-# script works unchanged from whichever marketplace vendors it.
+# RMA-517: the plugin adds a capability; it never changes what a project already has. This script
+# creates only what the review needs locally and the project does not have yet — the config seed and
+# the config schema — and prints everything else (the pre-push hook, the CI check, settings, MCP) for
+# the project to wire in itself. It never edits an existing file and never creates a CI workflow.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MARKET_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-TARGET="${1:-$PWD}"
-
-mkdir -p "$TARGET/.husky" "$TARGET/.github/workflows" "$TARGET/.claude"
-
-# No harness vendoring. The gate is the published `bladeforge-review-harness` npm package, invoked
-# via `npx …@latest` from the hook / CI / the /review command — the repo keeps NO scripts/review/
-# copy, and upgrades arrive from npm automatically.
-
-# Config schema is plugin-owned — always refresh it.
-cp "$SCRIPT_DIR/review.config.schema.json" "$TARGET/.claude/review.config.schema.json"
-
-# Git pre-push hook — EXTEND, never clobber. The project may have its own checks
-# (lint, type-check, tests, route compliance) in this hook; only ADD the review gate.
-HOOK="$TARGET/.husky/pre-push"
-if [ -f "$HOOK" ]; then
-  if grep -q 'review-push.sh' "$HOOK"; then
-    echo "kept .husky/pre-push (already starts the background review)"
-  elif grep -q 'review-gate' "$HOOK"; then
-    # An install from before RMA-16: its full `review-gate` line blocks the push until a manual /review.
-    # Swap that line for the secret scan and the background review; leave every other line as it is.
-    tmp="$(mktemp)"
-    awk '/^#.*\/review attestation/ { print "# Review (RMA-16): the secret scan blocks the push; the full review runs in the background."; next }
-         /review-gate/ && !/--secrets-only/ {
-           print "npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only"
-           print "bash \"$HOME/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh\" \"$1\""
-           next
-         }
-         { print }' "$HOOK" > "$tmp" && cat "$tmp" > "$HOOK" && rm -f "$tmp"
-    chmod +x "$HOOK"
-    echo "upgraded .husky/pre-push: the blocking review gate is now the secret scan plus the background review"
-  else
-    {
-      echo ""
-      echo "# Review (added by review plugin install, RMA-16) — secret scan, then the background review."
-      echo "# This line reads the pushed refs from stdin: put it where no earlier command consumes them."
-      echo 'npx -y -p bladeforge-review-harness@0.3.2 review-gate --secrets-only'
-      echo 'bash "$HOME/.claude/plugins/marketplaces/bladeforge/plugins/review/bin/review-push.sh" "$1"'
-    } >> "$HOOK"
-    chmod +x "$HOOK"
-    echo "extended .husky/pre-push with the review gate (kept your existing checks)"
-  fi
-else
-  cp "$SCRIPT_DIR/templates/husky-pre-push" "$HOOK"
-  chmod +x "$HOOK"
-  echo "created .husky/pre-push"
-fi
-
-# CI workflow — CREATE only if absent, never clobber. A project that folded the review
-# gate into its own workflow keeps it; we don't overwrite its other CI steps.
-WF="$TARGET/.github/workflows/review-gate.yml"
-if [ -f "$WF" ]; then
-  grep -q 'review-gate' "$WF" \
-    && echo "kept .github/workflows/review-gate.yml (already runs the review gate)" \
-    || echo "kept .github/workflows/review-gate.yml (exists — NOT overwritten; add 'npx -y -p bladeforge-review-harness@0.3.2 review-gate --base origin/main' yourself if missing)"
-else
-  cp "$SCRIPT_DIR/templates/review-gate.yml" "$WF"
-  echo "created .github/workflows/review-gate.yml"
-fi
-
-# Seed config only if absent (idempotent — never clobber the project's own config).
-if [ ! -f "$TARGET/.claude/review.config.json" ]; then
-  cp "$SCRIPT_DIR/templates/starter.review.config.json" "$TARGET/.claude/review.config.json"
-  echo "seeded .claude/review.config.json"
-else
-  echo "kept existing .claude/review.config.json"
-fi
-
-# Stack tooling MCP — on first adoption, provision the MCP server this repo's stack needs so the
-# matching skill has something to talk to (salesforce:dx_mcp drives the salesforce-dx MCP). Idempotent;
-# never clobbers. Salesforce/Apex repo = has sfdx-project.json → seed/merge the salesforce-dx MCP.
-if [ -f "$TARGET/sfdx-project.json" ]; then
-  MCP="$TARGET/.mcp.json"
-  SFDX_MCP='{command:"npx", args:["-y","@salesforce/mcp","--orgs","DEFAULT_TARGET_ORG","--toolsets","orgs,metadata,data,testing"]}'
-  if [ ! -f "$MCP" ]; then
-    jq -n "{ mcpServers: { \"salesforce-dx\": $SFDX_MCP } }" > "$MCP"
-    echo "seeded .mcp.json with the salesforce-dx MCP (SFDX project detected)"
-  elif ! jq -e '.mcpServers["salesforce-dx"]' "$MCP" >/dev/null 2>&1; then
-    tmp="$(mktemp)"
-    jq ".mcpServers[\"salesforce-dx\"] = $SFDX_MCP" "$MCP" > "$tmp" && mv "$tmp" "$MCP"
-    echo "added salesforce-dx MCP to existing .mcp.json"
-  else
-    echo "kept .mcp.json (already has salesforce-dx)"
-  fi
-fi
-
-# Wire the marketplace + review plugin into the target's committed settings.json (merge, never clobber).
-MARKET_NAME="$(jq -r '.name' "$MARKET_ROOT/.claude-plugin/marketplace.json")"
+TARGET="$(cd "${1:-$PWD}" && pwd)"
+MARKET_NAME="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).name)' "$MARKET_ROOT/.claude-plugin/marketplace.json")"
 REPO="$(git -C "$MARKET_ROOT" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#^.*[:/]([^/]+/[^/]+)$#\1#')"
-SETTINGS="$TARGET/.claude/settings.json"
-[ -f "$SETTINGS" ] || echo '{}' > "$SETTINGS"
-tmp="$(mktemp)"
-jq --arg m "$MARKET_NAME" --arg r "$REPO" \
-  '.extraKnownMarketplaces[$m] = {source:{source:"github", repo:$r}}
-   | .enabledPlugins["review@" + $m] = true
-   | .enabledPlugins["review-workflow@" + $m] = true' \
-  "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
-echo "wired $MARKET_NAME ($REPO) + review@$MARKET_NAME + review-workflow@$MARKET_NAME into .claude/settings.json"
+CLONE="\$HOME/.claude/plugins/marketplaces/$MARKET_NAME/plugins/review"
+CONFIG="$TARGET/.claude/review.config.json"
+created=()
+todo=()
 
-echo ""
+mkdir -p "$TARGET/.claude"
+if [ ! -f "$CONFIG" ]; then
+  cp "$SCRIPT_DIR/templates/starter.review.config.json" "$CONFIG"
+  created+=(".claude/review.config.json (starter config)")
+fi
+if [ ! -f "$TARGET/.claude/review.config.schema.json" ]; then
+  cp "$SCRIPT_DIR/review.config.schema.json" "$TARGET/.claude/review.config.schema.json"
+  created+=(".claude/review.config.schema.json")
+elif ! cmp -s "$SCRIPT_DIR/review.config.schema.json" "$TARGET/.claude/review.config.schema.json"; then
+  todo+=("The config schema is older than the plugin's. To refresh it:
+    cp \"$SCRIPT_DIR/review.config.schema.json\" \"$TARGET/.claude/review.config.schema.json\"")
+fi
+
+trigger=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).trigger||"pr")}catch{console.log("pr")}' "$CONFIG")
+
+if [ "$trigger" = manual ]; then
+  todo+=("This project's config says \"trigger\": \"manual\": its review stays as the project set it up. Nothing else to wire.")
+else
+  # The hook git actually runs: core.hooksPath respected, husky included.
+  hook=$(git -C "$TARGET" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null || echo "$TARGET/.git/hooks/pre-push")
+  [ -f "$TARGET/.husky/pre-push" ] && hook="$TARGET/.husky/pre-push"
+  lines="node \"$CLONE/bin/harness.mjs\" gate --secrets-only
+bash \"$CLONE/bin/review-push.sh\" \"\$1\""
+  if [ -f "$hook" ] && grep -q 'review-push.sh' "$hook"; then
+    :
+  elif [ -f "$hook" ] && grep -q 'review-gate' "$hook"; then
+    todo+=("The pre-push hook $hook still blocks every push on review-gate. For the background review, replace that line with:
+$(printf '%s\n' "$lines" | sed 's/^/    /')
+  (it reads the pushed refs from stdin, so put it where no earlier command consumes them)")
+  else
+    todo+=("To start the background review on push, add to the pre-push hook ($hook):
+$(printf '%s\n' "$lines" | sed 's/^/    /')
+  A ready-made hook: $SCRIPT_DIR/templates/husky-pre-push")
+  fi
+  todo+=("To require the attestation at merge, add a CI check like $SCRIPT_DIR/templates/review-gate.yml to your workflows, then make it a required check. Your CI is yours: this script does not add it.")
+fi
+
+if ! node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(s.enabledPlugins?.["review@"+process.argv[2]]?0:1)' "$TARGET/.claude/settings.json" "$MARKET_NAME" 2>/dev/null; then
+  todo+=("To share the plugins with the team, add to .claude/settings.json:
+    \"extraKnownMarketplaces\": { \"$MARKET_NAME\": { \"source\": { \"source\": \"github\", \"repo\": \"$REPO\" } } },
+    \"enabledPlugins\": { \"review@$MARKET_NAME\": true, \"review-workflow@$MARKET_NAME\": true }")
+fi
+
+if [ -f "$TARGET/sfdx-project.json" ] && ! grep -qs '"salesforce-dx"' "$TARGET/.mcp.json"; then
+  todo+=("A Salesforce project: the salesforce:dx_mcp skill expects the salesforce-dx MCP server. To add it, put in .mcp.json under mcpServers:
+    \"salesforce-dx\": { \"command\": \"npx\", \"args\": [\"-y\", \"@salesforce/mcp\", \"--orgs\", \"DEFAULT_TARGET_ORG\", \"--toolsets\", \"orgs,metadata,data,testing\"] }")
+fi
+
 echo "------------------------------------------------------------------"
-echo " OK  Review framework files are now in: $TARGET"
+echo " Review framework in: $TARGET"
 echo "------------------------------------------------------------------"
+if [ "${#created[@]}" -gt 0 ]; then
+  echo " Created (nothing existed there):"
+  printf '   - %s\n' "${created[@]}"
+else
+  echo " Created nothing: every file this script may create already exists."
+fi
+echo " Changed nothing that already existed."
+if [ "${#todo[@]}" -gt 0 ]; then
+  echo ""
+  echo " Yours to wire in, if you want it:"
+  for item in "${todo[@]}"; do echo ""; echo " - $item"; done
+fi
 echo ""
-echo " >>> ONE MORE STEP to finish — do it INSIDE Claude Code, not here."
-echo ""
-echo "     Open this project in Claude Code and simply say:"
-echo ""
-echo "         set up the review gate"
-echo ""
-echo "     (or run the skill directly:   review:setup )"
-echo ""
-echo " The skill finishes everything for you and explains each step in"
-echo " plain language — turning on the git hook, installing the helper"
-echo " packages, and tailoring the review rules to this project."
-echo " You do not need to know any code; just follow along."
-echo ""
-echo " Last thing, on GitHub: ask your repo admin to make the"
-echo " 'review-gate' check REQUIRED in branch protection (one time)."
+echo " Then, inside Claude Code in this project, say \"set up the review gate\" (skill review:setup) to"
+echo " tailor the config to the project."
 echo "------------------------------------------------------------------"
