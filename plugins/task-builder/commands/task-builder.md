@@ -120,7 +120,8 @@ paths and the patterns found, not file dumps. You keep the conversation; it read
 ## Output
 
 Return either the one question alone, or the task alone as one block in this shape. Leave out a section that has nothing in it, except
-Validation: it is always there, and when the project has no check it says so.
+Validation, which is always there and says so when the project has no check, and While doing it, which
+is always there unchanged.
 
 ```markdown
 # <the task in one line>
@@ -159,7 +160,17 @@ What this task covers.
 ## Open questions
 - (blocking) A question the executor must return to the user, unanswered, before starting.
 - A part of a larger request, or something noticed outside the scope; it does not stop the work.
+
+## While doing it
+- Work only on this task. Every change traces to a Requirements item or to fixing what one of them broke.
+- A finding that breaks the requested result, or that this change itself caused, is fixed here.
+- Anything else, a reviewer's note or your own idea included, is cut: name it in one line at the end,
+  or file it as its own issue, and leave the code alone.
+- No extras the requester did not ask for. An improvement that seems obvious is a question, not a change.
 ```
+
+The `While doing it` section goes into every task word for word. Do not shorten or adapt it: the
+executor may never have seen this command, and scope grows during the work, not in the task.
 
 Write the task in the language the project keeps its own docs and issues in, unless the user asks for
 another.
