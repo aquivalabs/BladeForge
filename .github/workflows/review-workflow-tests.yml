@@ -36,6 +36,7 @@ jobs:
           node plugins/review/bin/tests/review-bin.test.mjs
           node plugins/review/hooks/tests/session-check.test.mjs
           node plugins/review/hooks/tests/session-results.test.mjs
+          node plugins/review/hooks/tests/after-push.test.mjs
           bash plugins/review/install.test.sh
       - name: Run the checkout guard's tests
         run: |
