@@ -1,0 +1,3 @@
+{"key":"correctness:plugins/review/hooks/after-push.sh","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/hooks/after-push.sh:10","outcome":"raised","run":1,"at":"2026-12-09T10:23:12.098Z"}
+{"key":"correctness:plugins/review/bin/review-wait.sh","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/bin/review-wait.sh:8","outcome":"raised","run":1,"at":"2026-12-09T10:23:12.098Z"}
+{"key":"security-scan:plugins/review/bin/review-wait.sh","lens":"security-scan","severity":"advisory","blocking":false,"where":"plugins/review/bin/review-wait.sh:49","outcome":"raised","run":1,"at":"2026-12-09T10:23:12.098Z"}
