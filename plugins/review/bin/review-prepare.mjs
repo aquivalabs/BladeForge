@@ -80,7 +80,7 @@ export function trustedCommands(baseRaw, raw) {
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
  * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
  * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
-export function copyProjectLenses(dirs, mainRoot, agentsDir) {
+export function copyProjectLenses(dirs, mainRoot, agentsDir, base = null) {
   const names = [];
   for (const dir of dirs || []) {
     const from = resolve(mainRoot, dir);
@@ -88,6 +88,16 @@ export function copyProjectLenses(dirs, mainRoot, agentsDir) {
     const inside = relative(mainRoot, from);
     if (isAbsolute(dir) || inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
       console.error(`review-prepare: WARNING — lens dir ${dir} is outside the checkout; skipped`);
+      continue;
+    }
+    // A dir git tracks is read from the base, like the list itself: the main checkout's working tree may
+    // be on any branch. An untracked dir (a private one under .git/) is the project's own file on disk.
+    const tracked = base ? lensFilesAt(base, inside, mainRoot) : [];
+    if (tracked.length) {
+      for (const file of tracked) {
+        writeFileSync(join(agentsDir, file), execFileSync('git', ['-C', mainRoot, 'show', `${base}:${inside}/${file}`], { encoding: 'utf8' }));
+        names.push(file.slice('review-'.length, -'.md'.length));
+      }
       continue;
     }
     if (!existsSync(from)) {
@@ -100,6 +110,17 @@ export function copyProjectLenses(dirs, mainRoot, agentsDir) {
     }
   }
   return names;
+}
+
+/** The `review-<name>.md` files git tracks under `dir` at `ref`; none when the dir is untracked there. */
+function lensFilesAt(ref, dir, cwd) {
+  try {
+    return execFileSync('git', ['-C', cwd, 'ls-tree', '--name-only', `${ref}:${dir}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n')
+      .filter((entry) => /^review-.+\.md$/.test(entry));
+  } catch {
+    return [];
+  }
 }
 
 /** RMA-511: the correctness lens walks each changed method; it runs on opus. */
@@ -186,7 +207,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const agentsDir = join(tmp, 'agents');
   cpSync(agentsSource, agentsDir, { recursive: true });
   const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
-  for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir)) console.error(`review-prepare: project lens ${name}`);
+  for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir, info.base)) console.error(`review-prepare: project lens ${name}`);
   const args = {
     base: info.base,
     hash: info.hash,
