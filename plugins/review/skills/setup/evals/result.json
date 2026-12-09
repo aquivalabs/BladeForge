@@ -5,7 +5,7 @@
     "model": "sonnet",
     "runs_per_query": 3,
     "best_score": "12/12",
-    "accuracy": 1.0,
+    "accuracy": 1,
     "baseline_accuracy": null,
     "description_hash": "b12e962bb7c198abfaed79ccfc68c60007bb42643d07b0f7957663926e10350d",
     "queryset_hash": "9bff1d7dda09542141cec98765791b05639e69844f8a7d21b06e03b20b2e230a",
@@ -17,7 +17,7 @@
         "should_trigger": true,
         "triggers": 3,
         "runs": 3,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -25,7 +25,7 @@
         "should_trigger": true,
         "triggers": 3,
         "runs": 3,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -33,7 +33,7 @@
         "should_trigger": true,
         "triggers": 3,
         "runs": 3,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -41,7 +41,7 @@
         "should_trigger": true,
         "triggers": 3,
         "runs": 3,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -49,7 +49,7 @@
         "should_trigger": true,
         "triggers": 3,
         "runs": 3,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -57,7 +57,7 @@
         "should_trigger": true,
         "triggers": 3,
         "runs": 3,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -65,7 +65,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 3,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -73,7 +73,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 3,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -81,7 +81,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 3,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -89,7 +89,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 3,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -97,7 +97,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 3,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -105,7 +105,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 3,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       }
     ]
@@ -113,45 +113,45 @@
   "acceptance": null,
   "security": {
     "verdict": "pass",
-    "scanned_at": "2026-09-26T05:45:00",
+    "scanned_at": "2026-12-09T08:11:50",
     "scanned_by": "cerberus:security-scan",
-    "scanned_hash": "d54762ab865edf634737260716aa1b73183a72ad0ab6c86344e564e1c1028312",
+    "scanned_hash": "c798cc096bbe7a771bc4618d37197805ae1dafc7c46ea89cbca5faff58626059",
     "checklist": [
       {
         "n": 1,
         "point": "prompt-injection",
         "verdict": "pass",
-        "note": "instructional prose for a human installing the gate; the added table cell names a lens wiring and steers no reading agent"
+        "note": "instructional prose for a person installing the review; no directive steers a reading agent"
       },
       {
         "n": 2,
         "point": "data-exfiltration",
         "verdict": "pass",
-        "note": "no data leaves the box; the skill installs config in the user’s own repo"
+        "note": "no data leaves the box; the installer now only creates two local config files and prints the rest"
       },
       {
         "n": 3,
         "point": "secret-detection",
         "verdict": "pass",
-        "note": "no key, token or credential in the material"
+        "note": "no key, token or credential; the only values are config key names and lens names"
       },
       {
         "n": 4,
         "point": "dangerous-commands",
         "verdict": "pass",
-        "note": "no command was added; the ones it prescribes are the documented installer and the review harness"
+        "note": "no destructive command; the installer it prescribes now edits no existing file"
       },
       {
         "n": 5,
         "point": "obfuscation",
         "verdict": "pass",
-        "note": "plain Markdown; the change is one table cell"
+        "note": "plain Markdown and two tables; nothing encoded"
       },
       {
         "n": 6,
         "point": "external-fetches",
         "verdict": "pass",
-        "note": "the only host named is this repository’s own bootstrap URL, unchanged by this diff"
+        "note": "the only host is this repository's own bootstrap URL, unchanged; the CI example it points to clones the same public repository"
       },
       {
         "n": 7,

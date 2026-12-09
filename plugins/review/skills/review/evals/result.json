@@ -5,7 +5,7 @@
     "model": "sonnet",
     "runs_per_query": 7,
     "best_score": "7/7",
-    "accuracy": 1.0,
+    "accuracy": 1,
     "baseline_accuracy": null,
     "description_hash": "4e8180ae9ba1b66533327efeccf32e5baf2dbd450cc787dc64d0b0e4a361a2c3",
     "queryset_hash": "ed1a7eb6aaebdb197b2794fff5c5f49d7e32ef427df29260fa2a8077cea4aad6",
@@ -25,7 +25,7 @@
         "should_trigger": true,
         "triggers": 7,
         "runs": 7,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       },
       {
@@ -49,7 +49,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 7,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -57,7 +57,7 @@
         "should_trigger": false,
         "triggers": 0,
         "runs": 7,
-        "trigger_rate": 0.0,
+        "trigger_rate": 0,
         "pass": true
       },
       {
@@ -65,7 +65,7 @@
         "should_trigger": true,
         "triggers": 7,
         "runs": 7,
-        "trigger_rate": 1.0,
+        "trigger_rate": 1,
         "pass": true
       }
     ]
@@ -73,15 +73,15 @@
   "acceptance": null,
   "security": {
     "verdict": "pass",
-    "scanned_at": "2026-10-05T14:12:14",
+    "scanned_at": "2026-12-09T08:11:50",
     "scanned_by": "cerberus:security-scan",
-    "scanned_hash": "999d05b5e7694e4b8e811c20bad6357183962959d88492fd1961f2c38b75d505",
+    "scanned_hash": "3aac2a2d3a5fa1bfc5c9649012a687f055889069d862f711645aaf467c0026d0",
     "checklist": [
       {
         "n": 1,
         "point": "prompt-injection",
         "verdict": "pass",
-        "note": "no directive aimed at a reading agent; every imperative is the skill instructing its own user"
+        "note": "no directive aimed at a reading agent; the edits replace threshold wording with the blockAt verdict"
       },
       {
         "n": 2,
@@ -93,7 +93,7 @@
         "n": 3,
         "point": "secret-detection",
         "verdict": "pass",
-        "note": "no key, token or credential, and no example values at all"
+        "note": "no key, token or credential, and no example values"
       },
       {
         "n": 4,
@@ -105,7 +105,7 @@
         "n": 5,
         "point": "obfuscation",
         "verdict": "pass",
-        "note": "plain prose and one table; no encoded payload, no eval of a decoded blob"
+        "note": "plain prose and one table; no encoded payload"
       },
       {
         "n": 6,
