@@ -1,0 +1,28 @@
+{
+  "diffHash": "2edd8a598b024414df57819db9109d6fcbc08cf85cc296b6b76c1895ca2b093f",
+  "commitSha": "448fcba76cac60e9c248500cb8bbd5508f7f5648",
+  "perAgent": {
+    "docs": {
+      "score": 10,
+      "verdict": "PASS"
+    },
+    "correctness": {
+      "score": 9,
+      "verdict": "PASS"
+    },
+    "skill": {
+      "score": 10,
+      "verdict": "PASS"
+    },
+    "leak": {
+      "score": 10,
+      "verdict": "PASS"
+    },
+    "security-scan": {
+      "score": 10,
+      "verdict": "PASS"
+    }
+  },
+  "overall": "PASS",
+  "timestamp": "2026-12-09T10:24:25.411Z"
+}
