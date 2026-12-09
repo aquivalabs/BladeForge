@@ -86,16 +86,18 @@ reset_tree() { git checkout -q -- . && git clean -qfd -e .claude/review.config.j
 # This run's .review/ records, committed: the next fix round starts on a clean tree.
 commit_review() { git add -A .review/ && git commit -q -m "$1" || true; }
 # Pushes only when the remote branch is still an ancestor of HEAD; otherwise a newer job owns it.
+# `push_checked records` pushes only the job's own .review/ commits (attestation, journal) and skips the
+# project's pre-push hook, whose lint and tests have nothing to judge there (RMA-522); `push_checked code`
+# carries the fixer's edits and goes through the hook, like any other push of code to the branch.
 push_checked() {
-  local remote_head
+  local remote_head verify=()
   remote_head=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
   if ! git merge-base --is-ancestor "$remote_head" HEAD 2>/dev/null; then
     say "the branch moved on the remote; leaving it to the newer job"
     exit 0
   fi
-  # --no-verify: the project's pre-push hook is not the job's to run — with a shared core.hooksPath it may
-  # even come from another branch — and the job ran the secret scan itself on this run (RMA-522).
-  REVIEW_BG=1 git push -q --no-verify "$REMOTE" "HEAD:refs/heads/$BRANCH"
+  [ "$1" = records ] && verify=(--no-verify)
+  REVIEW_BG=1 git push -q ${verify[@]+"${verify[@]}"} "$REMOTE" "HEAD:refs/heads/$BRANCH"
 }
 
 # One job per branch: a newer push stops the older job.
@@ -248,7 +250,7 @@ while :; do
         result "review passed — attestation in $PUSHER/.review/attestations/" .review/tmp/advice.md
       else
         commit_review "chore: review attestation"
-        push_checked || stop "review passed, but pushing the attestation failed"
+        push_checked records || stop "review passed, but pushing the attestation failed"
         [ -s .review/tmp/advice.md ] && gh pr comment "$BRANCH" --body-file .review/tmp/advice.md >/dev/null 2>&1
         result "review passed" .review/tmp/advice.md
       fi
@@ -273,7 +275,7 @@ while :; do
   esac
 
   if [ "$run" -ge 3 ]; then
-    push_checked || true
+    push_checked records || true
     stop_with_findings "needs maintainer: still failing after two fix rounds" "Background review: still failing after two fix rounds. Needs the maintainer."
   fi
 
@@ -308,6 +310,6 @@ while :; do
   if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
     git add -A && git commit -q -m "fixup(review): unattributed edits"
   fi
-  push_checked || stop "fixups could not be pushed"
+  push_checked code || stop "fixups could not be pushed (the project's pre-push hook may have refused them; see the log)"
   run=$((run + 1))
 done
