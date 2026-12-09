@@ -186,9 +186,9 @@
   },
   "security": {
     "verdict": "pass",
-    "scanned_at": "2026-12-09T09:31:03",
+    "scanned_at": "2026-12-09T09:51:19",
     "scanned_by": "cerberus:security-scan",
-    "scanned_hash": "4756cec639d89f5b39a01b5b68c1505ff62d3825f390508fe7030b6844a065c4",
+    "scanned_hash": "b05e19db770d45e0f7bb1f5255ff61fe6a10cd8174007606dc74afe5b18cf93e",
     "checklist": [
       {
         "n": 1,

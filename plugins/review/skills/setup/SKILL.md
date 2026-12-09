@@ -54,7 +54,7 @@ those words, with the default first. One question, wait, then the next:
 5. **Cost** — `budget.perRunUsd`, `budget.jobMinutes`; `model` for a lens if they want it cheaper.
 6. **Their own reviewers** — `lensDirs`, if the project keeps private lens contracts.
 7. **Progress in the status line** — a personal choice, not the project's: a running review shows as
-   `⚙ review <branch> · run 1/3 · reviewing … · 3 min`, its branch a link to the log. On a yes, wire
+   `⚙ review <branch> · run 1/3 · reviewing … · 3 min`, the log path in the beacon. On a yes, wire
    `templates/statusline-review.sh` (beside this plugin) into THEIR `~/.claude/settings.json`: as the
    `statusLine` command when they have none, or as one line called from the status-line script they
    already have. It is their file — change it only with that yes, and show the change.
