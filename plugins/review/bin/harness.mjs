@@ -59,6 +59,9 @@ const quietGit = (cwd, ...args) => {
 };
 /** The upstream when it is another branch (a branch tracking itself on origin is no base), else origin's HEAD. */
 export function resolveBase(cwd) {
+  // The config's `base` first (RMA-519): a branch name means origin's copy of it when there is one.
+  const configured = loadConfig(cwd).base;
+  if (configured) return quietGit(cwd, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${configured}`) ? `origin/${configured}` : configured;
   const upstream = quietGit(cwd, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}');
   const branch = quietGit(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (upstream && branch && upstream.slice(upstream.indexOf('/') + 1) !== branch) return upstream;

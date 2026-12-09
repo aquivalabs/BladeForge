@@ -246,6 +246,16 @@ while :; do
     require("fs").writeFileSync(".review/tmp/result.json", json);
   ' 2>/dev/null || true
   verdict=$(node "$BIN/review-record.mjs" --result .review/tmp/result.json --hash "$hash" --branch "$BRANCH" --run "$run")
+  # Every lens's verdict and each finding, so the log tells what the run saw, not only how it ended.
+  node -e '
+    const r = JSON.parse(require("fs").readFileSync(".review/tmp/result.json", "utf8"));
+    for (const a of r.perAgent || []) {
+      console.log(`  ${a.name}: ${a.verdict}${a.blockAt ? ` (blocks at ${a.blockAt})` : ""}`);
+      for (const f of a.findings || []) console.log(`    ${f.severity} ${f.where || ""} — ${String(f.problem || f.title || "").split("\n")[0].slice(0, 200)}`);
+    }
+    for (const g of r.failedGates || []) console.log(`  gate ${g.name || g}: red`);
+  ' 2>/dev/null
+  say "run $run verdict: $verdict"
 
   case "$verdict" in
     pass)
@@ -298,6 +308,14 @@ while :; do
   bounded claude -p "$(cat "$BIN/fixer-prompt.md")" \
     "${ISOLATION[@]}" --permission-mode acceptEdits --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" "Edit(./**)" "Write(./**)" \
     --max-budget-usd "$BUDGET" --output-format json < /dev/null > .review/tmp/fixer.json 2> .review/tmp/fixer.err
+  # What the fixer says it did, per finding, and what it actually changed.
+  node -e '
+    let fixes = {};
+    try { fixes = JSON.parse(require("fs").readFileSync(".review/tmp/fixes.json", "utf8") || "{}"); } catch {}
+    for (const [key, f] of Object.entries(fixes)) console.log(`  fixer ${f.status || "?"}: ${key}${f.files?.length ? ` (${f.files.join(", ")})` : ""}${f.reason ? ` — ${String(f.reason).split("\n")[0].slice(0, 200)}` : ""}`);
+    if (!Object.keys(fixes).length) console.log("  fixer: no fixes.json");
+  ' 2>/dev/null
+  git status --porcelain | sed 's/^/  changed: /'
   if [ $(( $(date +%s) - START )) -ge "$LIMIT" ]; then
     reset_tree
     stop "review stopped: the fixer ran out of the time limit"

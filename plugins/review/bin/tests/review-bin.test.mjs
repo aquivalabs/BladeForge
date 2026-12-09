@@ -3,7 +3,7 @@
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
 import { copyProjectLenses, findWorkflowDir, trustedCommands } from '../review-prepare.mjs';
-import { deriveOverall, hashDiff, loadConfig, scanForSecrets } from '../harness.mjs';
+import { deriveOverall, hashDiff, loadConfig, resolveBase, scanForSecrets } from '../harness.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -191,6 +191,17 @@ check(
   ),
   ['generic-secret@1']
 );
+{
+  // The config's base wins over the upstream; a branch name becomes origin's copy when it exists.
+  const repo = mkdtempSync(join(tmpdir(), 'base-'));
+  const sh = (command) => execFileSync('bash', ['-c', command], { cwd: repo, encoding: 'utf8' });
+  sh('git init -q -b main && git -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m one && git update-ref refs/remotes/origin/develop HEAD');
+  mkdirSync(join(repo, '.claude'));
+  writeFileSync(join(repo, '.claude', 'review.config.json'), JSON.stringify({ base: 'develop' }));
+  check('harness: the config base is used, as origin/<branch> when origin has it', resolveBase(repo), 'origin/develop');
+  writeFileSync(join(repo, '.claude', 'review.config.json'), JSON.stringify({ base: 'some/ref' }));
+  check('harness: a config base origin lacks is used as written', resolveBase(repo), 'some/ref');
+}
 check('harness: overall is PASS only when every lens passed', [deriveOverall({ a: { verdict: 'PASS' } }), deriveOverall({ a: { verdict: 'PASS' }, b: { verdict: 'FAIL' } }), deriveOverall({})], ['PASS', 'FAIL', 'FAIL']);
 
 const raised = (key, severity, blocking = severity !== 'minor') => ({ key, lens: 'docs', severity, blocking, outcome: 'raised' });
