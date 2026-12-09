@@ -55,11 +55,6 @@ tick() {
     kill -0 "$pid" 2>/dev/null && beacon "$phase · $(( ($(date +%s) - since) / 60 )) min" && PHASE=$phase
   done
 }
-# Pushed from a cmux terminal: a pane beside it follows this job's log live, and stays until a key.
-watch_pane() {
-  command -v cmux >/dev/null 2>&1 && [ -n "${CMUX_WORKSPACE_ID:-}" ] || return 0
-  cmux new-split right --focus false --command "bash -c 'tail -n 40 -f \"$STATE/$SAFE.log\" & t=\$!; while kill -0 $$ 2>/dev/null; do sleep 2; done; sleep 1; kill \$t; echo; echo \"review of $BRANCH finished — press a key to close\"; read -n 1'" >/dev/null 2>&1 || true
-}
 # Every model session of the job: none of the developer's own settings, plugins, hooks or MCP servers,
 # so the review judges the same way on every machine (as scripts/hillclimb/sandbox-lib.mjs isolates).
 ISOLATION=(--setting-sources project --strict-mcp-config)
@@ -187,7 +182,6 @@ done
 echo $$ > "$QUEUE/pid"
 
 START=$(date +%s)
-watch_pane
 
 # The built-in worktree lives inside the checkout, and the run's scratch inside the worktree: keep both
 # out of every `git add -A` (the developer's, and this job's own) where .gitignore does not.
