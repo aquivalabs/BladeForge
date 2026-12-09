@@ -1,76 +1,99 @@
 {
+  "acceptance": null,
   "trigger": {
     "skill": "review",
-    "measured_at": "2026-10-05T17:04:07",
-    "model": "sonnet",
-    "runs_per_query": 7,
-    "best_score": "7/7",
+    "measured_at": "2026-12-09T08:14:48",
+    "model": "claude-opus-5-5",
+    "runs_per_query": 5,
+    "best_score": "35/35",
     "accuracy": 1,
     "baseline_accuracy": null,
     "description_hash": "4e8180ae9ba1b66533327efeccf32e5baf2dbd450cc787dc64d0b0e4a361a2c3",
     "queryset_hash": "ed1a7eb6aaebdb197b2794fff5c5f49d7e32ef427df29260fa2a8077cea4aad6",
     "eval_type": "description-triggering",
-    "method": "score-description.py: the skill is installed as a real .claude/skills/<name>/ and each query runs as a nested `claude -p`; a query counts as TRIGGERED when the Skill tool fires for it anywhere in the turn.",
+    "runner": "scripts/hillclimb/trigger-runner.mjs",
+    "environment": "isolated",
+    "flow_variant": "baseline",
+    "cases": 7,
+    "train": {
+      "cases": 5,
+      "rows": 25,
+      "mean": 1,
+      "ci_half_width": 0.2
+    },
+    "test": {
+      "cases": 2,
+      "rows": 10,
+      "mean": 1,
+      "ci_half_width": 0.316
+    },
+    "method": "trigger-runner.mjs: the description is copied verbatim into a probe skill in a fresh project, and each query runs as a nested `claude -p` with no user settings, plugins, hooks or MCP. A run counts as TRIGGERED only when the Skill tool fires for that probe. best_score and accuracy are over (case, rep) rows.",
     "results": [
       {
         "query": "run the review gate on this branch before I push",
         "should_trigger": true,
-        "triggers": 6,
-        "runs": 7,
-        "trigger_rate": 0.8571428571428571,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "the gate came back red, re-review after the fixes",
         "should_trigger": true,
-        "triggers": 7,
-        "runs": 7,
+        "triggers": 5,
+        "runs": 5,
         "trigger_rate": 1,
-        "pass": true
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "review this branch and attest it if it is green",
         "should_trigger": true,
-        "triggers": 6,
-        "runs": 7,
-        "trigger_rate": 0.8571428571428571,
-        "pass": true
-      },
-      {
-        "query": "set up the review framework in this repo, there is no config yet",
-        "should_trigger": false,
-        "triggers": 1,
-        "runs": 7,
-        "trigger_rate": 0.14285714285714285,
-        "pass": true
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "take a look at this diff and tell me what you think",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 7,
+        "runs": 5,
         "trigger_rate": 0,
-        "pass": true
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "set up the review framework in this repo, there is no config yet",
+        "should_trigger": false,
+        "triggers": 0,
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "write a unit test for the parser",
         "should_trigger": false,
         "triggers": 0,
-        "runs": 7,
+        "runs": 5,
         "trigger_rate": 0,
-        "pass": true
+        "pass": true,
+        "fired_other": 0
       },
       {
         "query": "the gate is green, write the attestation and tell me I can push",
         "should_trigger": true,
-        "triggers": 7,
-        "runs": 7,
+        "triggers": 5,
+        "runs": 5,
         "trigger_rate": 1,
-        "pass": true
+        "pass": true,
+        "fired_other": 0
       }
     ]
   },
-  "acceptance": null,
   "security": {
     "verdict": "pass",
     "scanned_at": "2026-12-09T08:11:50",
