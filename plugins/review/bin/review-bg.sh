@@ -167,7 +167,13 @@ for ignored in .claude/worktrees/ .review/tmp/; do
   fi
 done
 # Its errors go to the log: "no worktree" alone hid a name over Claude Code's 64-character limit.
+# `claude -w` rewrites a relative core.hooksPath to an absolute one in the shared git config, which then
+# runs the main checkout's hook in every worktree; the project's setting is put back as it was.
+hooks_path=$(git -C "$ROOT" config --local --get core.hooksPath)
 (cd "$ROOT" && claude -w "$NAME" -p "exit" --model claude-haiku-5-5 "${ISOLATION[@]}" --allowedTools "" < /dev/null >/dev/null) || true
+if [ "$(git -C "$ROOT" config --local --get core.hooksPath)" != "$hooks_path" ]; then
+  if [ -n "$hooks_path" ]; then git -C "$ROOT" config --local core.hooksPath "$hooks_path"; else git -C "$ROOT" config --local --unset core.hooksPath; fi
+fi
 [ -d "$WT" ] || stop "review not started: no worktree"
 cd "$WT" || exit 1
 git switch -q -C "worktree-$NAME" "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || stop "review not started: cannot check out ${SHA:0:7}"
