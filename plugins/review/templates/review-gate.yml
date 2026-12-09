@@ -14,8 +14,8 @@ jobs:
         with:
           node-version: 20
       - name: The review harness
-        # The harness ships with the review plugin (RMA-513), pinned to a release tag: a change in the
-        # marketplace never changes this check until you move the tag here yourself.
-        run: git clone --quiet --depth 1 --branch review-harness-v1 https://github.com/aquivalabs/BladeForge "$RUNNER_TEMP/bladeforge"
+        # The harness ships with the review plugin (RMA-513), from the marketplace's main, like the rest of
+        # the plugin a project installs from it.
+        run: git clone --quiet --depth 1 https://github.com/aquivalabs/BladeForge "$RUNNER_TEMP/bladeforge"
       - name: Attestation for this diff + secret scan
         run: node "$RUNNER_TEMP/bladeforge/plugins/review/bin/harness.mjs" gate --base "origin/${{ github.base_ref }}"
