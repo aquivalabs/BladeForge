@@ -37,6 +37,14 @@ mkdir -p "$SNAP" && cp -R "$BIN" "$SNAP/bin" && BIN="$SNAP/bin"
 
 cfg() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o?.[k],c);console.log(Array.isArray(v)?v.join("\n"):(v??process.argv[3]))' "$CONFIG" "$1" "$2"; }
 say() { echo "$(date '+%F %T') $*"; }
+# The progress beacon the status line shows (the format every background queue on this machine uses):
+# which branch, which review run, what it is doing now, and the log to open (RMA-524).
+BEACON="$HOME/.claude/progress/current.json"
+beacon() {
+  mkdir -p "${BEACON%/*}" 2>/dev/null &&
+    node -e 'const [b, run, item, log] = process.argv.slice(1); process.stdout.write(JSON.stringify({ task: `review ${b}`, step: Number(run), total: 3, item, log, eta: "", updated_epoch: Math.floor(Date.now() / 1000) }))' \
+      "$BRANCH" "${run:-0}" "$1" "$STATE/$SAFE.log" > "$BEACON.$$" 2>/dev/null && mv "$BEACON.$$" "$BEACON"
+}
 # Every model session of the job: none of the developer's own settings, plugins, hooks or MCP servers,
 # so the review judges the same way on every machine (as scripts/hillclimb/sandbox-lib.mjs isolates).
 ISOLATION=(--setting-sources project --strict-mcp-config)
@@ -120,6 +128,8 @@ cleanup() {
   if [ -f "$LOCK" ] && [ "$(cut -d' ' -f1 < "$LOCK")" = "$$" ]; then rm -f "$LOCK"; fi
   # Only the job that holds the machine queue releases it.
   if [ "$(cat "$QUEUE/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$QUEUE"; fi
+  # The beacon goes with the job that wrote it; another queue's beacon stays.
+  grep -q "\"review $BRANCH\"" "$BEACON" 2>/dev/null && rm -f "$BEACON"
   rm -rf "$SNAP"
 }
 trap cleanup EXIT
@@ -216,6 +226,7 @@ run=1
 while :; do
   [ $(( $(date +%s) - START )) -le "$LIMIT" ] || stop "review stopped: over the time limit"
   say "review run $run on $(git rev-parse --short HEAD)"
+  beacon "reviewing $(git rev-parse --short HEAD)"
   prep=$(node "$BIN/review-prepare.mjs") || {
     code=$?
     [ "$code" = 3 ] && stop "review stopped: the secret scan found a secret"
@@ -281,6 +292,7 @@ while :; do
 
   # A fix round, on a clean tree: everything left dirty after it is the fixer's.
   say "fix round $run"
+  beacon "fixing findings"
   # The guard's allow-list is a copy outside the worktree: the fixer may write anything inside it.
   cp .review/tmp/findings.json "$SNAP/findings.json"
   bounded claude -p "$(cat "$BIN/fixer-prompt.md")" \

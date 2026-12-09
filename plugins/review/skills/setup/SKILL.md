@@ -1,29 +1,69 @@
 ---
-description: Install and target the pre-push review framework in a repo. Use when a repo has the review plugin but no .claude/review.config.json, when the user asks to set up the review gate / pre-push review / secret-scan CI, or when adopting the /review system in a new project.
+description: Install, target or update the pre-push review framework in a repo. Use when a repo has the review plugin but no .claude/review.config.json, when the user asks to set up the review gate / pre-push review / secret-scan CI, when adopting the /review system in a new project, or when the review plugin was updated and its configuration needs explaining and choosing — the new settings since the project set it up, what delivery local versus pr means. Do NOT use to run a review on a branch or attest one (that is the /review command).
 ---
 
 # Review framework setup
 
 Installs the stack-agnostic review (nine reviewer lenses + `/review` + a background review after push +
-secret scan + attestation) into the current repo and tailors it to the project.
+secret scan + attestation) into the current repo, tailors it to the project, and walks an existing
+project through settings a plugin update added.
 
 ## Contract
 
-**In:** a repo that carries the review plugin but has no `.claude/review.config.json`, or a request to
-set up the review gate / pre-push review / secret-scan CI.
+**In:** a repo that carries the review plugin but has no `.claude/review.config.json`; or one whose
+config predates the installed plugin (the session-start hint names the new settings); or a request to
+set up or update the review.
 
-**Out:** the review framework is installed and TARGETED at this repo — `review.config.json` seeded and
-tailored, only the lenses the repo has a subject for enabled, and the review wired the way the project
-chose: in the background after push, or manual and blocking. The checkable expectations are in
-`evals/rubric.json`.
+**Out:** the person knows what the review will do, and `.claude/review.config.json` holds THEIR answer to
+every setting it covers — tailored lenses, the shape they chose (background or manual, results in the
+PR or only locally) — and `configuredFor` set to the installed plugin version. Nothing else in the
+project changed. The checkable expectations are in `evals/rubric.json`.
 
 ---
 
 ## When to offer
 
-If the current repo has NO `.claude/review.config.json` and the user is starting review/quality work,
-offer to set it up: *"This repo has no review config — want me to install the review and target it to
-this project?"* Only proceed on a yes.
+- No `.claude/review.config.json` and the user starts review/quality work: *"This repo has no review
+  config — want me to install the review and set it up with you?"* Only on a yes.
+- The session-start hint said "new settings since this project last set up the review", or the user asks
+  what changed: go to **Update** below.
+
+## First, say what will happen
+
+Before any question, tell the person in plain words (adapt to their answers later):
+
+- After each push to a branch that has an open pull request, a review runs **in the background on their
+  own machine** — the push itself does not wait. Several reviewer agents read the change; it takes about
+  5–10 minutes and costs model tokens on their account (one reviewer, `correctness`, runs on opus).
+- The status line at the bottom shows it while it runs (`review <branch> · run 1/3 · …`), and the result
+  appears in their next message to Claude Code; the full log is in `<git-common-dir>/review/<branch>.log`.
+- With the default delivery, the review adds commits to their branch (an attestation, a journal, and
+  fixes it made itself) and comments on the pull request; a pull request needs a passing review to merge
+  if the project adds the CI check. With `local`, nothing of this leaves their machine.
+- It changes none of the project's hooks, settings or CI; it prints what to add, and they decide.
+
+## Ask, one question at a time
+
+Read each setting's `x-explain` from `review.config.schema.json` (beside this skill's plugin) and ask in
+those words, with the default first. One question, wait, then the next:
+
+1. **When** — `trigger`: background after a push to a PR (default), after every push, or only manually.
+2. **Where the result goes** — `delivery`: in the branch and the PR (default) or only on this machine.
+3. **What it checks** — the stack questionnaire under *Tailor the config*; then each lens's subject.
+4. **How strict** — `blockAt` per lens, only if the defaults do not fit; `samples` where a miss is costly.
+5. **Cost** — `budget.perRunUsd`, `budget.jobMinutes`; `model` for a lens if they want it cheaper.
+6. **Their own reviewers** — `lensDirs`, if the project keeps private lens contracts.
+
+Write only `.claude/review.config.json`, with their answers, and `configuredFor` = the installed plugin
+version (`.claude-plugin/plugin.json` of the review plugin). Leave unasked keys at their defaults.
+
+## Update
+
+An existing config: read its `configuredFor` (missing means never walked through: every setting is new). In the schema, the keys whose
+`x-since` is newer are the ones to explain and ask about — top-level and per lens. Say what each one
+does in its `x-explain` words, ask, write the answers, keep every other value as it is, and set
+`configuredFor` to the installed version. A key the schema marks newer in a later release is asked the
+same way: nothing in this skill names the keys, so a new setting needs no change here.
 
 ## Install
 

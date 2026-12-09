@@ -47,6 +47,26 @@
     {
       "query": "fix the failing unit test in the checkout service",
       "should_trigger": false
+    },
+    {
+      "query": "I just updated the review plugin — walk me through the new settings",
+      "should_trigger": true
+    },
+    {
+      "query": "what is the difference between delivery local and pr in the review config, and which should we pick?",
+      "should_trigger": true
+    },
+    {
+      "query": "the session says there are new review settings since we set it up — go through them with me",
+      "should_trigger": true
+    },
+    {
+      "query": "run the review on my branch before I push",
+      "should_trigger": false
+    },
+    {
+      "query": "update the eslint config to the new flat format",
+      "should_trigger": false
     }
   ],
   "acceptance": [

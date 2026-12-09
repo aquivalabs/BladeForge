@@ -16,12 +16,12 @@ const check = (desc, actual, expected) => {
   ok ? pass++ : fail++;
 };
 
-const project = ({ config = true, hook = null, localHook = null, trigger = null }) => {
+const project = ({ config = true, hook = null, localHook = null, trigger = null, configuredFor = '99.0.0' }) => {
   const root = mkdtempSync(join(tmpdir(), 'session-check-'));
   execFileSync('git', ['init', '-q'], { cwd: root });
   mkdirSync(join(root, '.claude'));
   mkdirSync(join(root, '.husky'));
-  if (config) writeFileSync(join(root, '.claude', 'review.config.json'), JSON.stringify({ agents: [], ...(trigger && { trigger }) }));
+  if (config) writeFileSync(join(root, '.claude', 'review.config.json'), JSON.stringify({ agents: [], ...(trigger && { trigger }), ...(configuredFor && { configuredFor }) }));
   if (hook) writeFileSync(join(root, '.husky', 'pre-push'), hook);
   if (localHook) {
     // A hook that lives under .git and is never committed, found through core.hooksPath.
@@ -43,11 +43,13 @@ for (const name of ['bash', 'git', 'grep']) {
   symlinkSync(execFileSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(), join(tools, name));
 }
 symlinkSync(process.execPath, join(tools, 'node'));
-const say = (root, gh = 'in') => {
+const sayWhole = (root, gh = 'in') => {
   const PATH = `${ghDir(gh)}:${tools}`;
   const out = execFileSync('bash', [script], { encoding: 'utf8', env: { PATH, CLAUDE_PROJECT_DIR: root } }).trim();
-  return out ? JSON.parse(out).systemMessage.split('\n').filter(Boolean).map((line) => line.split(';')[0].split(',')[0]) : [];
+  return out ? JSON.parse(out).systemMessage.split('\n').filter(Boolean) : [];
 };
+// Each line cut at its first ; or , — enough to tell the lines apart.
+const say = (root, gh = 'in') => sayWhole(root, gh).map((line) => line.split(';')[0].split(',')[0]);
 
 const OLD = 'npx -y -p bladeforge-review-harness@latest review-gate\n';
 const NEW = 'node "$HOME/x/harness.mjs" gate --secrets-only\nbash "$HOME/x/review-push.sh" "$1"\n';
@@ -69,6 +71,19 @@ check(
 check('an upgraded local hook is silent', say(project({ localHook: NEW })), []);
 check('trigger "manual" keeps a deliberately blocking local hook silent', say(project({ localHook: OLD, trigger: 'manual' }), 'out'), []);
 check('both problems, one line each', say(project({ hook: OLD }), 'out').length, 2);
+
+// RMA-524: settings newer than the project's configuredFor are named, with the way to walk through them.
+{
+  const [line] = sayWhole(project({ hook: NEW, configuredFor: null }));
+  check('a config from before configuredFor names the new settings', /new settings since .*delivery.*lensDirs.*update the review settings/.test(line), true);
+  check('and the per-reviewer ones', line.includes('model (per reviewer)'), true);
+}
+check('a config walked through at the current version is silent', say(project({ hook: NEW, configuredFor: '99.0.0' })), []);
+check(
+  'trigger "manual" still hears about new settings',
+  say(project({ localHook: OLD, trigger: 'manual', configuredFor: null }), 'out').map((line) => line.slice(0, 'review: new settings'.length)),
+  ['review: new settings']
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

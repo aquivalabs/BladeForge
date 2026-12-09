@@ -2,30 +2,30 @@
   "acceptance": null,
   "trigger": {
     "skill": "setup",
-    "measured_at": "2026-12-09T08:14:48",
+    "measured_at": "2026-12-09T08:33:54",
     "model": "claude-opus-5-5",
     "runs_per_query": 5,
-    "best_score": "60/60",
+    "best_score": "85/85",
     "accuracy": 1,
     "baseline_accuracy": null,
-    "description_hash": "b12e962bb7c198abfaed79ccfc68c60007bb42643d07b0f7957663926e10350d",
-    "queryset_hash": "9bff1d7dda09542141cec98765791b05639e69844f8a7d21b06e03b20b2e230a",
+    "description_hash": "25af37f2fd59cc93c724a2b7407e129ac78472bbf476723519eb4f01265497e8",
+    "queryset_hash": "eb04a69baf1d090bfae6198861d9750f714fb9207be37b137a491454f53ca017",
     "eval_type": "description-triggering",
     "runner": "scripts/hillclimb/trigger-runner.mjs",
     "environment": "isolated",
-    "flow_variant": "baseline",
-    "cases": 12,
+    "flow_variant": "v1",
+    "cases": 17,
     "train": {
-      "cases": 8,
-      "rows": 40,
+      "cases": 11,
+      "rows": 55,
       "mean": 1,
-      "ci_half_width": 0.158
+      "ci_half_width": 0.135
     },
     "test": {
-      "cases": 4,
-      "rows": 20,
+      "cases": 6,
+      "rows": 30,
       "mean": 1,
-      "ci_half_width": 0.224
+      "ci_half_width": 0.183
     },
     "method": "trigger-runner.mjs: the description is copied verbatim into a probe skill in a fresh project, and each query runs as a nested `claude -p` with no user settings, plugins, hooks or MCP. A run counts as TRIGGERED only when the Skill tool fires for that probe. best_score and accuracy are over (case, rep) rows.",
     "results": [
@@ -102,7 +102,7 @@
         "fired_other": 0
       },
       {
-        "query": "write a brand-new skill for parsing widget import errors, where should the SKILL.md live?",
+        "query": "sweep the app for dead code and unused exports",
         "should_trigger": false,
         "triggers": 0,
         "runs": 5,
@@ -111,7 +111,7 @@
         "fired_other": 0
       },
       {
-        "query": "sweep the app for dead code and unused exports",
+        "query": "write a brand-new skill for parsing widget import errors, where should the SKILL.md live?",
         "should_trigger": false,
         "triggers": 0,
         "runs": 5,
@@ -136,20 +136,65 @@
         "trigger_rate": 0,
         "pass": true,
         "fired_other": 0
+      },
+      {
+        "query": "I just updated the review plugin — walk me through the new settings",
+        "should_trigger": true,
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "what is the difference between delivery local and pr in the review config, and which should we pick?",
+        "should_trigger": true,
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "the session says there are new review settings since we set it up — go through them with me",
+        "should_trigger": true,
+        "triggers": 5,
+        "runs": 5,
+        "trigger_rate": 1,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "run the review on my branch before I push",
+        "should_trigger": false,
+        "triggers": 0,
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
+      },
+      {
+        "query": "update the eslint config to the new flat format",
+        "should_trigger": false,
+        "triggers": 0,
+        "runs": 5,
+        "trigger_rate": 0,
+        "pass": true,
+        "fired_other": 0
       }
     ]
   },
   "security": {
     "verdict": "pass",
-    "scanned_at": "2026-12-09T08:11:50",
+    "scanned_at": "2026-12-09T08:34:01",
     "scanned_by": "cerberus:security-scan",
-    "scanned_hash": "c798cc096bbe7a771bc4618d37197805ae1dafc7c46ea89cbca5faff58626059",
+    "scanned_hash": "c24a74c4fa5e91f8e55d10066381509b322bbf6e68e7b1b1c4f88568f5b75471",
     "checklist": [
       {
         "n": 1,
         "point": "prompt-injection",
         "verdict": "pass",
-        "note": "instructional prose for a person installing the review; no directive steers a reading agent"
+        "note": "instructional prose and questions for the person installing or updating; no directive steers a reading agent"
       },
       {
         "n": 2,
@@ -167,7 +212,7 @@
         "n": 4,
         "point": "dangerous-commands",
         "verdict": "pass",
-        "note": "no destructive command; the installer it prescribes now edits no existing file"
+        "note": "no destructive command; the skill writes only .claude/review.config.json with the person's own answers"
       },
       {
         "n": 5,
