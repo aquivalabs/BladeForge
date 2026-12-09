@@ -1,7 +1,7 @@
 {
   "name": "task-builder",
   "description": "One command, /task-builder, that turns a short request such as \"write tests for X\" into a precise, project-aware task: objective, scope, context with file references, the project rules that apply, constraints, acceptance criteria and validation steps. It expands the instructions, never the scope, cites a real file or skill for every rule, and implements nothing. Runs only when you type the command.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "keywords": [
     "task",
     "prompt",
