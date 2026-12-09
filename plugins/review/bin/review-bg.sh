@@ -40,10 +40,25 @@ say() { echo "$(date '+%F %T') $*"; }
 # The progress beacon the status line shows (the format every background queue on this machine uses):
 # which branch, which review run, what it is doing now, and the log to open (RMA-524).
 BEACON="$HOME/.claude/progress/current.json"
+PHASE=""
 beacon() {
+  PHASE=$1
   mkdir -p "${BEACON%/*}" 2>/dev/null &&
-    node -e 'const [b, run, item, log] = process.argv.slice(1); process.stdout.write(JSON.stringify({ task: `review ${b}`, step: Number(run), total: 3, item, log, eta: "~5-10 min", updated_epoch: Math.floor(Date.now() / 1000) }))' \
+    node -e 'const [b, run, item, log] = process.argv.slice(1); process.stdout.write(JSON.stringify({ task: `review ${b} · run`, step: Number(run), total: 3, item, log, eta: "~5-10 min a run", updated_epoch: Math.floor(Date.now() / 1000) }))' \
       "$BRANCH" "${run:-0}" "$1" "$STATE/$SAFE.log" > "$BEACON.$$" 2>/dev/null && mv "$BEACON.$$" "$BEACON"
+}
+# While a model session runs, the beacon counts its minutes, so the status line shows it is alive.
+tick() {
+  local since=$1 pid=$2 phase=$PHASE
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 15
+    kill -0 "$pid" 2>/dev/null && beacon "$phase · $(( ($(date +%s) - since) / 60 )) min" && PHASE=$phase
+  done
+}
+# Pushed from a cmux terminal: a pane beside it follows this job's log live, and stays until a key.
+watch_pane() {
+  command -v cmux >/dev/null 2>&1 && [ -n "${CMUX_WORKSPACE_ID:-}" ] || return 0
+  cmux new-split right --focus false --command "bash -c 'tail -n 40 -f \"$STATE/$SAFE.log\" & t=\$!; while kill -0 $$ 2>/dev/null; do sleep 2; done; sleep 1; kill \$t; echo; echo \"review of $BRANCH finished — press a key to close\"; read -n 1'" >/dev/null 2>&1 || true
 }
 # Every model session of the job: none of the developer's own settings, plugins, hooks or MCP servers,
 # so the review judges the same way on every machine (as scripts/hillclimb/sandbox-lib.mjs isolates).
@@ -56,9 +71,11 @@ bounded() {
   local pid=$!
   ( sleep "$left"; pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null ) &
   local dog=$!
+  tick "$(date +%s)" "$pid" &
+  local ticker=$!
   wait "$pid"
   local code=$?
-  kill "$dog" 2>/dev/null
+  kill "$dog" "$ticker" 2>/dev/null
   return "$code"
 }
 notify() {
@@ -129,7 +146,7 @@ cleanup() {
   # Only the job that holds the machine queue releases it.
   if [ "$(cat "$QUEUE/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$QUEUE"; fi
   # The beacon goes with the job that wrote it; another queue's beacon stays.
-  grep -q "\"review $BRANCH\"" "$BEACON" 2>/dev/null && rm -f "$BEACON"
+  grep -qF "\"task\":\"review $BRANCH · run\"" "$BEACON" 2>/dev/null && rm -f "$BEACON"
   rm -rf "$SNAP"
 }
 trap cleanup EXIT
@@ -170,6 +187,7 @@ done
 echo $$ > "$QUEUE/pid"
 
 START=$(date +%s)
+watch_pane
 
 # The built-in worktree lives inside the checkout, and the run's scratch inside the worktree: keep both
 # out of every `git add -A` (the developer's, and this job's own) where .gitignore does not.
