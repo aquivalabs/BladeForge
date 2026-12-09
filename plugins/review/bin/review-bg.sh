@@ -42,7 +42,7 @@ say() { echo "$(date '+%F %T') $*"; }
 BEACON="$HOME/.claude/progress/current.json"
 beacon() {
   mkdir -p "${BEACON%/*}" 2>/dev/null &&
-    node -e 'const [b, run, item, log] = process.argv.slice(1); process.stdout.write(JSON.stringify({ task: `review ${b}`, step: Number(run), total: 3, item, log, eta: "", updated_epoch: Math.floor(Date.now() / 1000) }))' \
+    node -e 'const [b, run, item, log] = process.argv.slice(1); process.stdout.write(JSON.stringify({ task: `review ${b}`, step: Number(run), total: 3, item, log, eta: "~5-10 min", updated_epoch: Math.floor(Date.now() / 1000) }))' \
       "$BRANCH" "${run:-0}" "$1" "$STATE/$SAFE.log" > "$BEACON.$$" 2>/dev/null && mv "$BEACON.$$" "$BEACON"
 }
 # Every model session of the job: none of the developer's own settings, plugins, hooks or MCP servers,
