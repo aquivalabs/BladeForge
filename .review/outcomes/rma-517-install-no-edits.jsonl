@@ -1,0 +1,2 @@
+{"key":"docs:plugins/review/skills/setup/SKILL.md","lens":"docs","severity":"minor","blocking":false,"where":"plugins/review/skills/setup/SKILL.md:38-52","outcome":"raised","run":1,"at":"2026-12-09T08:11:31.824Z"}
+{"key":"correctness:plugins/review/install.sh","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/install.sh:154-176","outcome":"raised","run":1,"at":"2026-12-09T08:11:31.824Z"}
