@@ -291,7 +291,7 @@ Read your full instructions from \`${lensAgentFilePath(entry)}\` first — its S
 ## Diff
 The full diff is at: \`${diffPath}\`
 Base: \`${base}\`
-${baseDir ? `Each changed file as it was on the base is under \`${baseDir}\`, at the same relative path; a file with no copy there is new in this change. Read it to tell what this change introduced from what was already there.\n` : ""}
+${baseDir ? `Each changed file as it was on the base is under \`${baseDir}\`, at the same relative path; a file with no copy there is either new in this change or could not be read from the base — the diff's \`new file mode\` line tells which. Read it to tell what this change introduced from what was already there.\n` : ""}
 ## Changed files
 ${changedList}
 
