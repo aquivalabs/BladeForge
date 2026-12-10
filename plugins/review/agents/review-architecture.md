@@ -1,7 +1,7 @@
 ---
 name: review-architecture
 description: Pre-push reviewer — Architecture: module boundaries, dependency direction, and declared invariants.
-tools: Bash, Read, Grep, Skill
+tools: Read, Grep, Glob, Skill
 model: opus
 ---
 
@@ -177,7 +177,7 @@ worst class and the questionnaire exists mostly to catch it.
 **9. Is there a safe workaround?** A user or maintainer can route around it without losing
 data or correctness → **drop one step**. A blocker becomes a major.
 
-**10. Did you verify it, or infer it?** Read both sides, ran it, reproduced it →
+**10. Did you verify it, or infer it?** Read both sides, traced it through the code →
 `confidence: high`. Inferred from the shape of the code without checking →
 `confidence: low` **and drop one step**.
 

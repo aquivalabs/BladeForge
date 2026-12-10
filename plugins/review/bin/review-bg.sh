@@ -249,7 +249,7 @@ while :; do
   hash=$(node -e 'console.log(JSON.parse(process.argv[1]).hash)' "$prep")
   say "reviewer $(node -e 'console.log(JSON.parse(process.argv[1]).reviewer)' "$prep"), diff ${hash:0:12}"
   bounded claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
-    "${ISOLATION[@]}" --permission-mode default --allowedTools "${LENS_TOOLS[@]}" --max-budget-usd "$BUDGET" \
+    "${ISOLATION[@]}" --permission-mode dontAsk --allowedTools "${LENS_TOOLS[@]}" --disallowedTools Bash --max-budget-usd "$BUDGET" \
     --output-format json < /dev/null > .review/tmp/session.json 2> .review/tmp/session.err
   node -e '
     const s = JSON.parse(require("fs").readFileSync(".review/tmp/session.json", "utf8"));

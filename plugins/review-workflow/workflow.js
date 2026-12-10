@@ -280,6 +280,10 @@ function lensPrompt(entry) {
       .join("\n") || "(none reported)";
   return `You are the ${entry.name} review lens.
 
+You only read code and judge it: you run nothing — no test, no check, no script, no shell command. The review
+runs the project's checks and gates itself and gives you their results below; a result you would have to run
+something to get is not yours to get.
+
 Read your full instructions from \`${lensAgentFilePath(entry)}\` first — its Subject, Duty and severity questionnaire are what govern your judgment here. That path is absolute and exact${contractPathIsAGuess ? ", EXCEPT that this caller passed no `agentsDir`, so it is a guess relative to a working directory that is the project repository — expect it to be wrong" : ""}.
 
 **If you cannot read that file, stop and return a FAIL.** Put one blocker in \`findings\` whose \`problem\` is that your contract was unreadable, with the path you tried as \`evidence\`, and set \`summary.verdict\` to "FAIL". Do NOT go looking for it elsewhere, and do NOT judge the diff without it: a copy you find by searching may be a different edition of the rules, and a verdict reached with no contract at all is indistinguishable from a real pass. Both have happened — three lenses in one round hunted for their own contract and landed in three different places, one of which did not exist. This call is what forces your response onto the schema; follow the file's Subject and Duty exactly, and claim or decline every changed file you looked at. A file you say nothing about is read as pass.
