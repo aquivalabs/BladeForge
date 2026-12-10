@@ -2,7 +2,7 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { copyProjectLenses, findWorkflowDir, renamePaths, trustedCommands } from '../review-prepare.mjs';
+import { copyProjectLenses, findWorkflowDir, liteContract, renamePaths, reviewMode, trustedCommands } from '../review-prepare.mjs';
 import { deriveOverall, hashDiff, loadConfig, resolveBase, scanForSecrets } from '../harness.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
@@ -229,6 +229,26 @@ check('renamePaths: a plain path is the same on both sides', renamePaths('src/a.
 check('renamePaths: old => new', renamePaths('a.js => b.js'), ['a.js', 'b.js']);
 check('renamePaths: dir/{old => new}/rest', renamePaths('src/{lib => core}/x.js'), ['src/lib/x.js', 'src/core/x.js']);
 check('renamePaths: a braced move out of a dir', renamePaths('src/{lib => }/x.js'), ['src/lib/x.js', 'src/x.js']);
+
+// RMA-570: the review mode, and the lite contract built from the run's lenses.
+const files = (...specs) => specs.map(([path, added, removed = 0]) => ({ path, added, removed }));
+check('reviewMode: a small change is lite', reviewMode(files(['src/a.js', 20, 5]), undefined).mode, 'lite');
+check('reviewMode: the attestation files do not count', reviewMode(files(['src/a.js', 40], ['.review/attestations/x.json', 30]), undefined).mode, 'lite');
+check('reviewMode: over 50 lines is full', reviewMode(files(['src/a.js', 40, 11]), undefined).mode, 'full');
+check('reviewMode: a review, CI or hook setting is full', reviewMode(files(['.github/workflows/ci.yml', 2]), undefined).mode, 'full');
+check('reviewMode: a rename into a hook dir is full', reviewMode(files(['{scripts => hooks}/pre-push', 1]), undefined).mode, 'full');
+check('reviewMode: lite false turns it off', reviewMode(files(['src/a.js', 1]), false).mode, 'full');
+check('reviewMode: maxLines moves the threshold', reviewMode(files(['src/a.js', 80]), { maxLines: 100 }).mode, 'lite');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'lite-'));
+  const contract = (subject) => `---\nname: x\n---\n\n## Subject\n\n${subject}\n\n<!-- shared:begin -->\n## Duty\nshared rules\n<!-- shared:end -->\n`;
+  writeFileSync(join(dir, 'review-correctness.md'), contract('walks every changed method'));
+  writeFileSync(join(dir, 'review-leak.md'), contract('real identifiers'));
+  const lite = liteContract(dir, ['correctness', 'leak', 'missing']);
+  check('liteContract: holds every given lens Subject', [lite.includes('walks every changed method'), lite.includes('real identifiers')], [true, true]);
+  check('liteContract: a safety lens blocks at minor', lite.includes('### Lens: leak\n\nThis lens blocks at minor'), true);
+  check('liteContract: the shared block once', lite.split('<!-- shared:begin -->').length - 1, 1);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

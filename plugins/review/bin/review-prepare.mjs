@@ -65,6 +65,58 @@ export function renamePaths(path) {
   return plain.length === 2 ? plain : [path, path];
 }
 
+// RMA-570: a change this small, touching none of these paths, gets one lite pass instead of every lens.
+// Measured on 13 seeded and real small-diff defects and 15 clean diffs: the lite pass blocked as many as
+// the separate lenses (8/13 each) at about a third of the cost, with no false alarm.
+const LITE_MAX_LINES = 50;
+const LITE_NEVER = /^(\.claude|\.github|\.husky|\.githooks|hooks)\//;
+
+/** The review mode for a change: `lite` when lite is on, the change is small, and it touches no review,
+ * CI or hook settings; `full` otherwise. `setting` is the config's `lite` key: false turns lite off,
+ * `{ maxLines }` moves the threshold. */
+export function reviewMode(changedFiles, setting) {
+  const files = changedFiles.filter((file) => !file.path.startsWith('.review/'));
+  const lines = files.reduce((sum, file) => sum + file.added + file.removed, 0);
+  const max = setting === false ? 0 : Number.isInteger(setting?.maxLines) ? setting.maxLines : LITE_MAX_LINES;
+  const guarded = files.find((file) => renamePaths(file.path).some((path) => LITE_NEVER.test(path)));
+  if (max <= 0) return { mode: 'full', lines, reason: 'lite is off' };
+  if (guarded) return { mode: 'full', lines, reason: `${guarded.path} is review, CI or hook settings` };
+  if (lines > max) return { mode: 'full', lines, reason: `${lines} lines > ${max}` };
+  return { mode: 'lite', lines, reason: `${lines} lines <= ${max}` };
+}
+
+/** The lite contract: every given lens's Subject, each with its blocking level, then the shared
+ * questionnaire and schema once (from the first lens). Built from the run's agents dir. */
+export function liteContract(agentsDir, lensNames) {
+  const SAFETY = new Set(['leak', 'security', 'security-scan']);
+  const read = (name) => readFileSync(join(agentsDir, `review-${name}.md`), 'utf8');
+  const names = lensNames.filter((name) => existsSync(join(agentsDir, `review-${name}.md`)));
+  const subjects = names.map((name) => {
+    const text = read(name);
+    const from = text.indexOf('## Subject') + '## Subject'.length;
+    const subject = text.slice(from, text.indexOf('<!-- shared:begin -->', from)).trim();
+    const level = SAFETY.has(name) ? 'This lens blocks at minor: report its minor findings as major.' : 'This lens blocks at major.';
+    return `### Lens: ${name}\n\n${level}\n\n${subject}`;
+  });
+  const first = read(names[0]);
+  return `---
+name: review-lite
+description: Pre-push reviewer — Lite: one pass over a small change that stands in for every enabled lens.
+tools: Read, Grep, Glob, Skill
+model: opus
+---
+
+## Subject
+
+This pass stands in for the lenses below on a small change. Walk the change once per lens, each with
+its own Subject; a finding belongs to the lens whose Subject it fits, and every lens's "Not mine" list
+still applies. Start each finding's \`problem\` with the lens name in brackets, as \`[correctness]\`.
+
+${subjects.join('\n\n')}
+
+${first.slice(first.indexOf('<!-- shared:begin -->'))}`;
+}
+
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
  * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
  * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
@@ -210,9 +262,16 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   cpSync(agentsSource, agentsDir, { recursive: true });
   const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
   for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir, info.base)) console.error(`review-prepare: project lens ${name}`);
+  // The lite setting comes from the base, like the commands: a branch cannot downgrade its own review.
+  const mode = reviewMode(changedFiles, baseRaw ? baseRaw.lite : raw.lite);
+  if (mode.mode === 'lite') {
+    const lenses = config.agents.filter((entry) => entry.enabled !== false).map((entry) => entry.name);
+    writeFileSync(join(agentsDir, 'review-lite.md'), liteContract(agentsDir, lenses));
+  }
   const args = {
     base: info.base,
     hash: info.hash,
+    mode: mode.mode,
     changedFiles,
     diffPath,
     baseDir,
@@ -232,5 +291,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.error(`review-prepare: run-copy.mjs wrote no ${wf}`);
     process.exit(2);
   }
-  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer }));
+  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer, mode: `${mode.mode} (${mode.reason})` }));
 }

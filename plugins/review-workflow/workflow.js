@@ -383,9 +383,30 @@ async function dispatchLens(entry) {
   };
 }
 
-const dispatchResults = await parallel(
-  dispatchSet.map((entry) => () => dispatchLens(entry))
-);
+// RMA-570: a small change (`mode: "lite"`, decided by review-prepare.mjs) gets one pass that stands in for
+// every enabled lens. A blocking lite finding, or a lite pass that returned nothing, escalates to the full
+// set in the same round, and the full set's verdict is the round's.
+const liteEntry = {
+  name: "lite",
+  blockAt: "major",
+  model: "opus",
+  // A config writes pairedDocs as a list or as a map; the lite pass gets every lens's, as given.
+  pairedDocs: enabledSet.filter((entry) => entry.pairedDocs).map((entry) => entry.pairedDocs),
+  rules: enabledSet.flatMap((entry) => entry.rules || [])
+};
+async function dispatchRound() {
+  if (parsedArgs.mode !== "lite" || dispatchSet.length === 0) {
+    return parallel(dispatchSet.map((entry) => () => dispatchLens(entry)));
+  }
+  log("Lite review: one pass for a small change");
+  const lite = await dispatchLens(liteEntry);
+  const findings = Array.isArray(lite.response?.findings) ? lite.response.findings : [];
+  const blocking = findings.some((finding) => blockingSeverities(liteEntry).includes(finding?.severity));
+  if (lite.dispatched && !blocking) return [lite];
+  log(lite.dispatched ? "Lite found a blocking finding: escalating to every lens" : "Lite returned nothing: escalating to every lens");
+  return parallel(dispatchSet.map((entry) => () => dispatchLens(entry)));
+}
+const dispatchResults = await dispatchRound();
 
 // ── Phase 1.5: Evidence critic ───────────────────────────────────────
 // Every score-moving finding gets one adversarial reader whose only job is to REFUTE it against the
