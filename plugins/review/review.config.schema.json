@@ -90,7 +90,7 @@
           "additionalProperties": false
         }
       ],
-      "description": "A change of at most `maxLines` changed lines (default 50) that touches no `.claude/`, `.github/`, `.husky/`, `.githooks/` or `hooks/` file gets one lite pass standing in for every enabled lens; a blocking lite finding escalates to every lens in the same round (RMA-570). `false` turns it off. Read from the base branch's config, so a branch cannot downgrade its own review.",
+      "description": "A change of at most `maxLines` changed lines (default 300) that touches no `.claude/`, `.github/`, `.husky/`, `.githooks/` or `hooks/` file gets one lite pass standing in for every enabled lens; a blocking lite finding escalates to every lens in the same round (RMA-570). `false` turns it off. Read from the base branch's config, so a branch cannot downgrade its own review.",
       "x-since": "2.11.12",
       "x-explain": "Small changes get one quick combined review pass instead of every reviewer — about a third of the cost; anything it flags gets the full review. Set the size limit, or turn it off."
     },

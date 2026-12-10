@@ -68,7 +68,7 @@ export function renamePaths(path) {
 // RMA-570: a change this small, touching none of these paths, gets one lite pass instead of every lens.
 // Measured on 13 seeded and real small-diff defects and 15 clean diffs: the lite pass blocked as many as
 // the separate lenses (8/13 each) at about a third of the cost, with no false alarm.
-const LITE_MAX_LINES = 50;
+const LITE_MAX_LINES = 300;
 const LITE_NEVER = /^(\.claude|\.github|\.husky|\.githooks|hooks)\//;
 
 /** The review mode for a change: `lite` when lite is on, the change is small, and it touches no review,

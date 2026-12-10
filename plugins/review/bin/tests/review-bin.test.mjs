@@ -234,11 +234,11 @@ check('renamePaths: a braced move out of a dir', renamePaths('src/{lib => }/x.js
 const files = (...specs) => specs.map(([path, added, removed = 0]) => ({ path, added, removed }));
 check('reviewMode: a small change is lite', reviewMode(files(['src/a.js', 20, 5]), undefined).mode, 'lite');
 check('reviewMode: the attestation files do not count', reviewMode(files(['src/a.js', 40], ['.review/attestations/x.json', 30]), undefined).mode, 'lite');
-check('reviewMode: over 50 lines is full', reviewMode(files(['src/a.js', 40, 11]), undefined).mode, 'full');
+check('reviewMode: over 300 lines is full', reviewMode(files(['src/a.js', 290, 11]), undefined).mode, 'full');
 check('reviewMode: a review, CI or hook setting is full', reviewMode(files(['.github/workflows/ci.yml', 2]), undefined).mode, 'full');
 check('reviewMode: a rename into a hook dir is full', reviewMode(files(['{scripts => hooks}/pre-push', 1]), undefined).mode, 'full');
 check('reviewMode: lite false turns it off', reviewMode(files(['src/a.js', 1]), false).mode, 'full');
-check('reviewMode: maxLines moves the threshold', reviewMode(files(['src/a.js', 80]), { maxLines: 100 }).mode, 'lite');
+check('reviewMode: maxLines moves the threshold', reviewMode(files(['src/a.js', 80]), { maxLines: 50 }).mode, 'full');
 {
   const dir = mkdtempSync(join(tmpdir(), 'lite-'));
   const contract = (subject) => `---\nname: x\n---\n\n## Subject\n\n${subject}\n\n<!-- shared:begin -->\n## Duty\nshared rules\n<!-- shared:end -->\n`;
