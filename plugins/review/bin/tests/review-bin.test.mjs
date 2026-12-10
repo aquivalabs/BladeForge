@@ -244,10 +244,11 @@ check('reviewMode: maxLines moves the threshold', reviewMode(files(['src/a.js', 
   const contract = (subject) => `---\nname: x\n---\n\n## Subject\n\n${subject}\n\n<!-- shared:begin -->\n## Duty\nshared rules\n<!-- shared:end -->\n`;
   writeFileSync(join(dir, 'review-correctness.md'), contract('walks every changed method'));
   writeFileSync(join(dir, 'review-leak.md'), contract('real identifiers'));
-  const lite = liteContract(dir, ['correctness', 'leak', 'missing']);
+  const lite = liteContract(dir, [{ name: 'correctness', blockAt: 'blocker' }, { name: 'leak' }, { name: 'missing' }]);
   check('liteContract: holds every given lens Subject', [lite.includes('walks every changed method'), lite.includes('real identifiers')], [true, true]);
   check('liteContract: a safety lens blocks at minor', lite.includes('### Lens: leak\n\nThis lens blocks at minor'), true);
   check('liteContract: the shared block once', lite.split('<!-- shared:begin -->').length - 1, 1);
+  check('liteContract: a configured blockAt wins', lite.includes('### Lens: correctness\n\nThis lens blocks only at blocker'), true);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

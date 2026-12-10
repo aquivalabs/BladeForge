@@ -392,6 +392,8 @@ const liteEntry = {
   model: "opus",
   // A config writes pairedDocs as a list or as a map; the lite pass gets every lens's, as given.
   pairedDocs: enabledSet.filter((entry) => entry.pairedDocs).map((entry) => entry.pairedDocs),
+  // Every lens's skills, so the lite pass is held to the same skills a lens would be.
+  skills: [...new Set(enabledSet.flatMap((entry) => lensSkills(entry)))],
   rules: enabledSet.flatMap((entry) => entry.rules || [])
 };
 async function dispatchRound() {

@@ -86,19 +86,26 @@ export function reviewMode(changedFiles, setting) {
 }
 
 /** The lite contract: every given lens's Subject, each with its blocking level, then the shared
- * questionnaire and schema once (from the first lens). Built from the run's agents dir. */
-export function liteContract(agentsDir, lensNames) {
+ * questionnaire and schema once (from the first lens). Built from the run's agents dir. `lenses` are config
+ * entries; a lens's `blockAt` wins, else minor for a safety lens and major for the rest, as in the workflow.
+ * The lite pass itself blocks at major, so each lens's level is translated onto that scale. */
+export function liteContract(agentsDir, lenses) {
   const SAFETY = new Set(['leak', 'security', 'security-scan']);
+  const LEVEL = {
+    minor: 'This lens blocks at minor: report its minor findings as major.',
+    major: 'This lens blocks at major.',
+    blocker: 'This lens blocks only at blocker: report its major findings as minor.',
+  };
   const read = (name) => readFileSync(join(agentsDir, `review-${name}.md`), 'utf8');
-  const names = lensNames.filter((name) => existsSync(join(agentsDir, `review-${name}.md`)));
-  const subjects = names.map((name) => {
-    const text = read(name);
+  const present = lenses.filter((entry) => existsSync(join(agentsDir, `review-${entry.name}.md`)));
+  const subjects = present.map((entry) => {
+    const text = read(entry.name);
     const from = text.indexOf('## Subject') + '## Subject'.length;
     const subject = text.slice(from, text.indexOf('<!-- shared:begin -->', from)).trim();
-    const level = SAFETY.has(name) ? 'This lens blocks at minor: report its minor findings as major.' : 'This lens blocks at major.';
-    return `### Lens: ${name}\n\n${level}\n\n${subject}`;
+    const level = LEVEL[entry.blockAt] ?? (SAFETY.has(entry.name) ? LEVEL.minor : LEVEL.major);
+    return `### Lens: ${entry.name}\n\n${level}\n\n${subject}`;
   });
-  const first = read(names[0]);
+  const first = read(present[0].name);
   return `---
 name: review-lite
 description: Pre-push reviewer — Lite: one pass over a small change that stands in for every enabled lens.
@@ -265,8 +272,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   // The lite setting comes from the base, like the commands: a branch cannot downgrade its own review.
   const mode = reviewMode(changedFiles, baseRaw ? baseRaw.lite : raw.lite);
   if (mode.mode === 'lite') {
-    const lenses = config.agents.filter((entry) => entry.enabled !== false).map((entry) => entry.name);
+    const lenses = config.agents.filter((entry) => entry.enabled !== false);
     writeFileSync(join(agentsDir, 'review-lite.md'), liteContract(agentsDir, lenses));
+    // The checks run for each lens reach the lite pass, which stands in for all of them.
+    const facts = Object.values(machineFacts).flat();
+    if (facts.length) machineFacts.lite = facts;
   }
   const args = {
     base: info.base,
