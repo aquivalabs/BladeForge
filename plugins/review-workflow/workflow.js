@@ -39,7 +39,7 @@ export const meta = {
 };
 
 const parsedArgs = typeof args === "string" ? JSON.parse(args) : args;
-const { base, hash, changedFiles, diffPath, config, agentsDir, machineFacts, gateResults, skillTexts } =
+const { base, hash, changedFiles, diffPath, baseDir, config, agentsDir, machineFacts, gateResults, skillTexts } =
   parsedArgs;
 
 // Deterministic gates — the external oracle layer. `machineFacts` are soft: a
@@ -291,7 +291,7 @@ Read your full instructions from \`${lensAgentFilePath(entry)}\` first — its S
 ## Diff
 The full diff is at: \`${diffPath}\`
 Base: \`${base}\`
-
+${baseDir ? `Each changed file as it was on the base is under \`${baseDir}\`, at the same relative path; a file with no copy there is new in this change. Read it to tell what this change introduced from what was already there.\n` : ""}
 ## Changed files
 ${changedList}
 

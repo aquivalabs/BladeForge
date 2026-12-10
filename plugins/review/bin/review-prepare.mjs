@@ -9,7 +9,7 @@
 // Usage: node review-prepare.mjs   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -154,6 +154,22 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       return { path, added: Number(added) || 0, removed: Number(removed) || 0 };
     });
 
+  // Each changed file as it was on the base, so a lens can tell what this change introduced without git
+  // (RMA-574: lenses run nothing). A file new on the branch has none.
+  const baseDir = join(tmp, 'base');
+  rmSync(baseDir, { recursive: true, force: true });
+  for (const { path } of changedFiles) {
+    if (path.includes(' => ')) continue;
+    let before;
+    try {
+      before = execFileSync('git', ['show', `${info.base}:${path}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      continue;
+    }
+    mkdirSync(dirname(join(baseDir, path)), { recursive: true });
+    writeFileSync(join(baseDir, path), before);
+  }
+
   // Checks and gates judge only what changed: the full suite is the repository's own CI check (RMA-16).
   const changedPath = join(tmp, 'changed.txt');
   writeFileSync(changedPath, changedFiles.map((file) => file.path).join('\n'));
@@ -185,6 +201,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     hash: info.hash,
     changedFiles,
     diffPath,
+    baseDir,
     config,
     agentsDir,
     machineFacts: Object.keys(machineFacts).length ? machineFacts : null,
