@@ -9,7 +9,7 @@
 // Usage: node review-prepare.mjs   → prints {"wf", "hash", "base"} as JSON
 // Exits 3 on a secret-scan hit, 2 when the review-workflow plugin cannot be found.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -50,6 +50,19 @@ export function trustedCommands(baseRaw, raw) {
     gates: source.gates || [],
     lensDirs: source.lensDirs || [],
   };
+}
+
+/** A `git diff --numstat` path as [path on the base, path now]: `old => new` and `dir/{old => new}/rest`
+ * are renames; any other path is the same on both sides. */
+export function renamePaths(path) {
+  const braced = path.match(/^(.*)\{(.*) => (.*)\}(.*)$/);
+  if (braced) {
+    const [, head, from, to, tail] = braced;
+    const join2 = (middle) => `${head}${middle}${tail}`.replace(/\/\/+/g, '/');
+    return [join2(from), join2(to)];
+  }
+  const plain = path.split(' => ');
+  return plain.length === 2 ? plain : [path, path];
 }
 
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
@@ -154,6 +167,23 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       return { path, added: Number(added) || 0, removed: Number(removed) || 0 };
     });
 
+  // Each changed file as it was on the base, so a lens can tell what this change introduced without git
+  // (RMA-574: lenses run nothing). A file new on the branch has none.
+  const baseDir = join(tmp, 'base');
+  rmSync(baseDir, { recursive: true, force: true });
+  for (const { path } of changedFiles) {
+    // A rename is `old => new` or `dir/{old => new}/rest`: the base copy is the old file, under the new name.
+    const [from, to] = renamePaths(path);
+    let before;
+    try {
+      before = execFileSync('git', ['show', `${info.base}:${from}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      continue;
+    }
+    mkdirSync(dirname(join(baseDir, to)), { recursive: true });
+    writeFileSync(join(baseDir, to), before);
+  }
+
   // Checks and gates judge only what changed: the full suite is the repository's own CI check (RMA-16).
   const changedPath = join(tmp, 'changed.txt');
   writeFileSync(changedPath, changedFiles.map((file) => file.path).join('\n'));
@@ -185,6 +215,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     hash: info.hash,
     changedFiles,
     diffPath,
+    baseDir,
     config,
     agentsDir,
     machineFacts: Object.keys(machineFacts).length ? machineFacts : null,

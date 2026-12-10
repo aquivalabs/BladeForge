@@ -2,7 +2,7 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { copyProjectLenses, findWorkflowDir, trustedCommands } from '../review-prepare.mjs';
+import { copyProjectLenses, findWorkflowDir, renamePaths, trustedCommands } from '../review-prepare.mjs';
 import { deriveOverall, hashDiff, loadConfig, resolveBase, scanForSecrets } from '../harness.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
@@ -223,6 +223,12 @@ check(
   [...tally([[raised('a', 'major'), { key: 'a', outcome: 'fixed' }, raised('b', 'minor')]]).entries()],
   [['docs\tmajor', { fixed: 1, repeated: 0, 'fixer-disputed': 0, open: 0, advice: 0 }], ['docs\tminor', { fixed: 0, repeated: 0, 'fixer-disputed': 0, open: 0, advice: 1 }]]
 );
+
+// RMA-574: a renamed file's base copy comes from its old path.
+check('renamePaths: a plain path is the same on both sides', renamePaths('src/a.js'), ['src/a.js', 'src/a.js']);
+check('renamePaths: old => new', renamePaths('a.js => b.js'), ['a.js', 'b.js']);
+check('renamePaths: dir/{old => new}/rest', renamePaths('src/{lib => core}/x.js'), ['src/lib/x.js', 'src/core/x.js']);
+check('renamePaths: a braced move out of a dir', renamePaths('src/{lib => }/x.js'), ['src/lib/x.js', 'src/x.js']);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1,0 +1,5 @@
+{"at":"2026-12-10T12:54:44.431Z","hash":"3e0e034778f8e62c5163a2b48fc0965699e7b44a4f9d08e4c8a1b60bdf941ea2","round":1,"lens":"docs","verdict":"PASS","score":10,"findings":0,"unique":0,"refuted":0}
+{"at":"2026-12-10T12:54:44.431Z","hash":"3e0e034778f8e62c5163a2b48fc0965699e7b44a4f9d08e4c8a1b60bdf941ea2","round":1,"lens":"correctness","verdict":"PASS","score":9,"findings":1,"unique":1,"refuted":0}
+{"at":"2026-12-10T12:54:44.431Z","hash":"3e0e034778f8e62c5163a2b48fc0965699e7b44a4f9d08e4c8a1b60bdf941ea2","round":1,"lens":"skill","verdict":"PASS","score":10,"findings":0,"unique":0,"refuted":0}
+{"at":"2026-12-10T12:54:44.431Z","hash":"3e0e034778f8e62c5163a2b48fc0965699e7b44a4f9d08e4c8a1b60bdf941ea2","round":1,"lens":"leak","verdict":"PASS","score":10,"findings":0,"unique":0,"refuted":0}
+{"at":"2026-12-10T12:54:44.431Z","hash":"3e0e034778f8e62c5163a2b48fc0965699e7b44a4f9d08e4c8a1b60bdf941ea2","round":1,"lens":"security-scan","verdict":"PASS","score":10,"findings":0,"unique":0,"refuted":0}
