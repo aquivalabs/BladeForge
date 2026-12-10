@@ -97,19 +97,30 @@ export function liteContract(agentsDir, lenses) {
     blocker: 'This lens blocks only at blocker: report its major findings as minor.',
   };
   const read = (name) => readFileSync(join(agentsDir, `review-${name}.md`), 'utf8');
-  // Only a contract with both markers can be cut into a Subject and the shared block; a lens without them
-  // (a project lens may have neither) means no lite contract, and the run goes to every lens.
-  const marked = (text) => text.includes('## Subject') && text.includes('<!-- shared:begin -->');
+  // A lens's own part is its Subject, up to its Duty; the shared part the lite pass needs is the severity
+  // questionnaire and the response schema, not one lens's Duty or acceptance criteria (those name one lens
+  // and forbid naming another). A contract without these headings (a project lens may lack them) or a
+  // missing contract means no lite contract, and the run goes to every lens.
+  const marked = (text) => ['## Subject', '## Duty', '## The severity questionnaire', '## Acceptance criteria', '## Response schema'].every((h) => text.includes(h));
   const present = lenses.filter((entry) => existsSync(join(agentsDir, `review-${entry.name}.md`)));
-  if (!present.length || !present.every((entry) => marked(read(entry.name)))) return null;
+  if (present.length !== lenses.length || !present.length || !present.every((entry) => marked(read(entry.name)))) return null;
+  const between = (text, from, to) => text.slice(text.indexOf(from), to ? text.indexOf(to, text.indexOf(from)) : undefined).trim();
   const subjects = present.map((entry) => {
     const text = read(entry.name);
     const from = text.indexOf('## Subject') + '## Subject'.length;
-    const subject = text.slice(from, text.indexOf('<!-- shared:begin -->', from)).trim();
+    const ends = [text.indexOf('<!-- shared:begin -->', from), text.indexOf('## Duty', from)].filter((i) => i > 0);
+    const subject = text.slice(from, Math.min(...ends)).trim();
     const level = LEVEL[entry.blockAt] ?? (SAFETY.has(entry.name) ? LEVEL.minor : LEVEL.major);
     return `### Lens: ${entry.name}\n\n${level}\n\n${subject}`;
   });
   const first = read(present[0].name);
+  const shared = `## Duty
+You write nothing. You do not edit a source file, append to a backlog, or touch the attestation. Your
+only output is the JSON you return; everything that persists is written by the orchestrator from it.
+
+${between(first, '## The severity questionnaire', '## Acceptance criteria')}
+
+${between(first, '## Response schema').replace(/<!-- shared:end -->\s*$/, '').trim()}`;
   return `---
 name: review-lite
 description: Pre-push reviewer — Lite: one pass over a small change that stands in for every enabled lens.
@@ -125,7 +136,8 @@ still applies. Start each finding's \`problem\` with the lens name in brackets, 
 
 ${subjects.join('\n\n')}
 
-${first.slice(first.indexOf('<!-- shared:begin -->'))}`;
+${shared}
+`;
 }
 
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
