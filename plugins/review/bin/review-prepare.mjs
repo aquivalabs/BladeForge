@@ -52,6 +52,19 @@ export function trustedCommands(baseRaw, raw) {
   };
 }
 
+/** A `git diff --numstat` path as [path on the base, path now]: `old => new` and `dir/{old => new}/rest`
+ * are renames; any other path is the same on both sides. */
+export function renamePaths(path) {
+  const braced = path.match(/^(.*)\{(.*) => (.*)\}(.*)$/);
+  if (braced) {
+    const [, head, from, to, tail] = braced;
+    const join2 = (middle) => `${head}${middle}${tail}`.replace(/\/\/+/g, '/');
+    return [join2(from), join2(to)];
+  }
+  const plain = path.split(' => ');
+  return plain.length === 2 ? plain : [path, path];
+}
+
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
  * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
  * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
@@ -159,15 +172,16 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const baseDir = join(tmp, 'base');
   rmSync(baseDir, { recursive: true, force: true });
   for (const { path } of changedFiles) {
-    if (path.includes(' => ')) continue;
+    // A rename is `old => new` or `dir/{old => new}/rest`: the base copy is the old file, under the new name.
+    const [from, to] = renamePaths(path);
     let before;
     try {
-      before = execFileSync('git', ['show', `${info.base}:${path}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+      before = execFileSync('git', ['show', `${info.base}:${from}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch {
       continue;
     }
-    mkdirSync(dirname(join(baseDir, path)), { recursive: true });
-    writeFileSync(join(baseDir, path), before);
+    mkdirSync(dirname(join(baseDir, to)), { recursive: true });
+    writeFileSync(join(baseDir, to), before);
   }
 
   // Checks and gates judge only what changed: the full suite is the repository's own CI check (RMA-16).
