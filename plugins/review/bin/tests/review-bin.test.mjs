@@ -237,6 +237,7 @@ check('reviewMode: the attestation files do not count', reviewMode(files(['src/a
 check('reviewMode: over 300 lines is full', reviewMode(files(['src/a.js', 290, 11]), undefined).mode, 'full');
 check('reviewMode: a review, CI or hook setting is full', reviewMode(files(['.github/workflows/ci.yml', 2]), undefined).mode, 'full');
 check('reviewMode: a rename into a hook dir is full', reviewMode(files(['{scripts => hooks}/pre-push', 1]), undefined).mode, 'full');
+check('reviewMode: a rename out of .review into a hook dir is full', reviewMode(files(['{.review => hooks}/pre-push', 1]), undefined).mode, 'full');
 check('reviewMode: lite false turns it off', reviewMode(files(['src/a.js', 1]), false).mode, 'full');
 check('reviewMode: maxLines moves the threshold', reviewMode(files(['src/a.js', 80]), { maxLines: 50 }).mode, 'full');
 {

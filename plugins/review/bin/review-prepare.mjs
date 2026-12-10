@@ -78,7 +78,7 @@ export function reviewMode(changedFiles, setting) {
   const files = changedFiles.filter((file) => !file.path.startsWith('.review/'));
   const lines = files.reduce((sum, file) => sum + file.added + file.removed, 0);
   const max = setting === false ? 0 : Number.isInteger(setting?.maxLines) ? setting.maxLines : LITE_MAX_LINES;
-  const guarded = files.find((file) => renamePaths(file.path).some((path) => LITE_NEVER.test(path)));
+  const guarded = changedFiles.find((file) => renamePaths(file.path).some((path) => LITE_NEVER.test(path)));
   if (max <= 0) return { mode: 'full', lines, reason: 'lite is off' };
   if (guarded) return { mode: 'full', lines, reason: `${guarded.path} is review, CI or hook settings` };
   if (lines > max) return { mode: 'full', lines, reason: `${lines} lines > ${max}` };
