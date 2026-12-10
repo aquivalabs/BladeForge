@@ -1,0 +1,3 @@
+{"key":"correctness:plugins/review/bin/review-prepare.mjs","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/bin/review-prepare.mjs:114","outcome":"raised","run":1,"at":"2026-12-10T15:30:52.299Z"}
+{"key":"correctness:plugins/review/bin/review-prepare.mjs","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review/bin/review-prepare.mjs:109-110,130","outcome":"raised","run":1,"at":"2026-12-10T15:30:52.299Z"}
+{"key":"security-scan:plugins/review/bin/review-prepare.mjs","lens":"security-scan","severity":"advisory","blocking":false,"where":"plugins/review/bin/review-prepare.mjs:78","outcome":"raised","run":1,"at":"2026-12-10T15:30:52.299Z"}
