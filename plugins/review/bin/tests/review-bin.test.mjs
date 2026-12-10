@@ -248,6 +248,9 @@ check('reviewMode: maxLines moves the threshold', reviewMode(files(['src/a.js', 
   check('liteContract: holds every given lens Subject', [lite.includes('walks every changed method'), lite.includes('real identifiers')], [true, true]);
   check('liteContract: a safety lens blocks at minor', lite.includes('### Lens: leak\n\nThis lens blocks at minor'), true);
   check('liteContract: the shared block once', lite.split('<!-- shared:begin -->').length - 1, 1);
+  check('liteContract: no lens contract → none', liteContract(dir, [{ name: 'missing' }]), null);
+  writeFileSync(join(dir, 'review-plain.md'), '---\nname: plain\n---\n\nA project lens with no markers.\n');
+  check('liteContract: a lens without the markers → none', liteContract(dir, [{ name: 'correctness' }, { name: 'plain' }]), null);
   check('liteContract: a configured blockAt wins', lite.includes('### Lens: correctness\n\nThis lens blocks only at blocker'), true);
 }
 

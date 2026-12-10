@@ -97,7 +97,11 @@ export function liteContract(agentsDir, lenses) {
     blocker: 'This lens blocks only at blocker: report its major findings as minor.',
   };
   const read = (name) => readFileSync(join(agentsDir, `review-${name}.md`), 'utf8');
+  // Only a contract with both markers can be cut into a Subject and the shared block; a lens without them
+  // (a project lens may have neither) means no lite contract, and the run goes to every lens.
+  const marked = (text) => text.includes('## Subject') && text.includes('<!-- shared:begin -->');
   const present = lenses.filter((entry) => existsSync(join(agentsDir, `review-${entry.name}.md`)));
+  if (!present.length || !present.every((entry) => marked(read(entry.name)))) return null;
   const subjects = present.map((entry) => {
     const text = read(entry.name);
     const from = text.indexOf('## Subject') + '## Subject'.length;
@@ -271,9 +275,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir, info.base)) console.error(`review-prepare: project lens ${name}`);
   // The lite setting comes from the base, like the commands: a branch cannot downgrade its own review.
   const mode = reviewMode(changedFiles, baseRaw ? baseRaw.lite : raw.lite);
+  const contract = mode.mode === 'lite' ? liteContract(agentsDir, config.agents.filter((entry) => entry.enabled !== false)) : null;
+  if (mode.mode === 'lite' && !contract) Object.assign(mode, { mode: 'full', reason: 'no lens contract a lite pass can be built from' });
   if (mode.mode === 'lite') {
-    const lenses = config.agents.filter((entry) => entry.enabled !== false);
-    writeFileSync(join(agentsDir, 'review-lite.md'), liteContract(agentsDir, lenses));
+    writeFileSync(join(agentsDir, 'review-lite.md'), contract);
     // The checks run for each lens reach the lite pass, which stands in for all of them.
     const facts = Object.values(machineFacts).flat();
     if (facts.length) machineFacts.lite = facts;
