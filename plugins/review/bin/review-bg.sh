@@ -247,7 +247,7 @@ while :; do
   # A check or gate may write files (a catalog generator does): undo it, or it rides into a fixup commit.
   reset_tree
   hash=$(node -e 'console.log(JSON.parse(process.argv[1]).hash)' "$prep")
-  say "reviewer $(node -e 'console.log(JSON.parse(process.argv[1]).reviewer)' "$prep"), diff ${hash:0:12}, mode $(node -e 'console.log(JSON.parse(process.argv[1]).mode)' "$prep")"
+  say "reviewer $(node -e 'console.log(JSON.parse(process.argv[1]).reviewer)' "$prep"), diff ${hash:0:12}"
   bounded claude -p "Run the Workflow tool with scriptPath ./.review/tmp/wf.js. Wait for it to complete, then print only its return value as one JSON object, nothing else." \
     "${ISOLATION[@]}" --permission-mode dontAsk --allowedTools "${LENS_TOOLS[@]}" --disallowedTools Bash --max-budget-usd "$BUDGET" \
     --output-format json < /dev/null > .review/tmp/session.json 2> .review/tmp/session.err
