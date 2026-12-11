@@ -65,81 +65,6 @@ export function renamePaths(path) {
   return plain.length === 2 ? plain : [path, path];
 }
 
-// RMA-570: a change this small, touching none of these paths, gets one lite pass instead of every lens.
-// Measured on 13 seeded and real small-diff defects and 15 clean diffs: the lite pass blocked as many as
-// the separate lenses (8/13 each) at about a third of the cost, with no false alarm.
-const LITE_MAX_LINES = 300;
-const LITE_NEVER = /^(\.claude|\.github|\.husky|\.githooks|hooks)\//;
-
-/** The review mode for a change: `lite` when lite is on, the change is small, and it touches no review,
- * CI or hook settings; `full` otherwise. `setting` is the config's `lite` key: false turns lite off,
- * `{ maxLines }` moves the threshold. */
-export function reviewMode(changedFiles, setting) {
-  const files = changedFiles.filter((file) => !file.path.startsWith('.review/'));
-  const lines = files.reduce((sum, file) => sum + file.added + file.removed, 0);
-  const max = setting === false ? 0 : Number.isInteger(setting?.maxLines) ? setting.maxLines : LITE_MAX_LINES;
-  const guarded = changedFiles.find((file) => renamePaths(file.path).some((path) => LITE_NEVER.test(path)));
-  if (max <= 0) return { mode: 'full', lines, reason: 'lite is off' };
-  if (guarded) return { mode: 'full', lines, reason: `${guarded.path} is review, CI or hook settings` };
-  if (lines > max) return { mode: 'full', lines, reason: `${lines} lines > ${max}` };
-  return { mode: 'lite', lines, reason: `${lines} lines <= ${max}` };
-}
-
-/** The lite contract: every given lens's Subject, each with its blocking level, then the shared
- * questionnaire and schema once (from the first lens). Built from the run's agents dir. `lenses` are config
- * entries; a lens's `blockAt` wins, else minor for a safety lens and major for the rest, as in the workflow.
- * The lite pass itself blocks at major, so each lens's level is translated onto that scale. */
-export function liteContract(agentsDir, lenses) {
-  const SAFETY = new Set(['leak', 'security', 'security-scan']);
-  const LEVEL = {
-    minor: 'This lens blocks at minor: report its minor findings as major.',
-    major: 'This lens blocks at major.',
-    blocker: 'This lens blocks only at blocker: report its major findings as minor.',
-  };
-  const read = (name) => readFileSync(join(agentsDir, `review-${name}.md`), 'utf8');
-  // A lens's own part is its Subject, up to its Duty; the shared part the lite pass needs is the severity
-  // questionnaire and the response schema, not one lens's Duty or acceptance criteria (those name one lens
-  // and forbid naming another). A contract without these headings (a project lens may lack them) or a
-  // missing contract means no lite contract, and the run goes to every lens.
-  const marked = (text) => ['## Subject', '## Duty', '## The severity questionnaire', '## Acceptance criteria', '## Response schema'].every((h) => text.includes(h));
-  const present = lenses.filter((entry) => existsSync(join(agentsDir, `review-${entry.name}.md`)));
-  if (present.length !== lenses.length || !present.length || !present.every((entry) => marked(read(entry.name)))) return null;
-  const between = (text, from, to) => text.slice(text.indexOf(from), to ? text.indexOf(to, text.indexOf(from)) : undefined).trim();
-  const subjects = present.map((entry) => {
-    const text = read(entry.name);
-    const from = text.indexOf('## Subject') + '## Subject'.length;
-    const ends = [text.indexOf('<!-- shared:begin -->', from), text.indexOf('## Duty', from)].filter((i) => i > 0);
-    const subject = text.slice(from, Math.min(...ends)).trim();
-    const level = LEVEL[entry.blockAt] ?? (SAFETY.has(entry.name) ? LEVEL.minor : LEVEL.major);
-    return `### Lens: ${entry.name}\n\n${level}\n\n${subject}`;
-  });
-  const first = read(present[0].name);
-  const shared = `## Duty
-You write nothing. You do not edit a source file, append to a backlog, or touch the attestation. Your
-only output is the JSON you return; everything that persists is written by the orchestrator from it.
-
-${between(first, '## The severity questionnaire', '## Acceptance criteria')}
-
-${between(first, '## Response schema').replace(/<!-- shared:end -->\s*$/, '').trim()}`;
-  return `---
-name: review-lite
-description: Pre-push reviewer — Lite: one pass over a small change that stands in for every enabled lens.
-tools: Read, Grep, Glob, Skill
-model: opus
----
-
-## Subject
-
-This pass stands in for the lenses below on a small change. Walk the change once per lens, each with
-its own Subject; a finding belongs to the lens whose Subject it fits, and every lens's "Not mine" list
-still applies. Start each finding's \`problem\` with the lens name in brackets, as \`[correctness]\`.
-
-${subjects.join('\n\n')}
-
-${shared}
-`;
-}
-
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
  * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
  * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
@@ -285,20 +210,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   cpSync(agentsSource, agentsDir, { recursive: true });
   const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
   for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir, info.base)) console.error(`review-prepare: project lens ${name}`);
-  // The lite setting comes from the base, like the commands: a branch cannot downgrade its own review.
-  const mode = reviewMode(changedFiles, baseRaw ? baseRaw.lite : raw.lite);
-  const contract = mode.mode === 'lite' ? liteContract(agentsDir, config.agents.filter((entry) => entry.enabled !== false)) : null;
-  if (mode.mode === 'lite' && !contract) Object.assign(mode, { mode: 'full', reason: 'no lens contract a lite pass can be built from' });
-  if (mode.mode === 'lite') {
-    writeFileSync(join(agentsDir, 'review-lite.md'), contract);
-    // The checks run for each lens reach the lite pass, which stands in for all of them.
-    const facts = Object.values(machineFacts).flat();
-    if (facts.length) machineFacts.lite = facts;
-  }
   const args = {
     base: info.base,
     hash: info.hash,
-    mode: mode.mode,
     changedFiles,
     diffPath,
     baseDir,
@@ -318,5 +232,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.error(`review-prepare: run-copy.mjs wrote no ${wf}`);
     process.exit(2);
   }
-  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer, mode: `${mode.mode} (${mode.reason})` }));
+  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer }));
 }
