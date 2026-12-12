@@ -852,6 +852,16 @@ console.log("\nlens model");
   checkEqual("model: a lens with no model dispatches on sonnet", await modelsFor({}), ["sonnet"]);
   checkEqual("model: an unknown model falls back to sonnet", await modelsFor({ model: "gpt-9" }), ["sonnet"]);
   checkEqual("model: every sample runs on the configured tier", await modelsFor({ model: "opus", samples: 2 }), ["opus", "opus"]);
+  // RMA-598: a built-in lens with no model runs on its measured default; the config still wins.
+  const modelOf = async (name, overrides = {}) => {
+    const run = await runWorkflow({
+      args: baseArgs({ round: 1, config: { agents: [lensEntry(name, overrides)], evidenceCritic: false } }),
+      agents: { lens: lensResponse({ agentName: name }) }
+    });
+    return run.calls.filter((call) => call.label.startsWith("lens:")).map((call) => call.opts.model)[0];
+  };
+  checkEqual("model: per-lens defaults", [await modelOf("docs"), await modelOf("skill"), await modelOf("craft")], ["opus", "haiku", "sonnet"]);
+  checkEqual("model: the config beats a lens default", await modelOf("docs", { model: "sonnet" }), "sonnet");
 }
 
 // ── Group: safety defaults ──────────────────────────────────────────────

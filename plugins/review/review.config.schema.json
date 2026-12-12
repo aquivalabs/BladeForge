@@ -173,10 +173,9 @@
             "sonnet",
             "haiku"
           ],
-          "default": "sonnet",
-          "description": "Model tier this lens is dispatched on; any other value falls back to sonnet.",
+          "description": "Model tier this lens is dispatched on. Without it, a built-in lens runs on its measured default (RMA-598): correctness, tests, docs and leak on opus; skill and security-scan on haiku; the rest on sonnet. Any other value counts as unset.",
           "x-since": "2.11.9",
-          "x-explain": "Which model this reviewer runs on: \"opus\" (most careful, most expensive), \"sonnet\" (default), \"haiku\"."
+          "x-explain": "Which model this reviewer runs on: \"opus\" (most careful, most expensive), \"sonnet\", \"haiku\". Leave it out to use the measured default for this reviewer."
         },
         "samples": {
           "type": "integer",

@@ -326,9 +326,12 @@ log(
 const samplesOf = (entry) => (Number.isInteger(entry?.samples) && entry.samples > 1 ? entry.samples : 1);
 const SEVERITY_ORDER = ["advisory", "minor", "major", "blocker"];
 
-// RMA-511: the config may name a tier per lens; anything else falls back to the work tier.
+// RMA-511: the config may name a tier per lens; without one, the lens's measured default (RMA-598: each
+// lens alone on haiku, sonnet and opus over planted defects of its subject), else the work tier.
 const LENS_MODELS = ["opus", "sonnet", "haiku"];
-const lensModelOf = (entry) => (LENS_MODELS.includes(entry?.model) ? entry.model : "sonnet");
+const DEFAULT_LENS_MODEL = { correctness: "opus", tests: "opus", docs: "opus", leak: "opus", skill: "haiku", "security-scan": "haiku" };
+const lensModelOf = (entry) =>
+  LENS_MODELS.includes(entry?.model) ? entry.model : Object.hasOwn(DEFAULT_LENS_MODEL, entry?.name) ? DEFAULT_LENS_MODEL[entry.name] : "sonnet";
 
 function dispatchSample(entry, index) {
   const label = index === 0 ? `lens:${entry.name}` : `lens:${entry.name}#${index + 1}`;
