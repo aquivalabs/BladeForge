@@ -36,6 +36,12 @@ gives it, or a name that breaks with everything beside it.
    the page that owns it. **Read that skill rather than this paraphrase** when the call is close:
    it is the rule, and this line is a pointer at it.
 
+**A duplicate this change introduces is major** (items 1, 2 and 5), whatever questions 5 and 6 of
+the questionnaire say. A duplicate that ships is never merged back: nobody returns to a minor, and
+the two copies drift apart until one of them is wrong. Measured in RMA-600: rated by the
+questionnaire alone, every planted duplicate came out minor and none was fixed. Write the existing
+helper or block it duplicates, with its path, as the evidence.
+
 **Not mine:**
 
 1. A query drops its filter and returns another tenant's rows — not mine; that is a boundary
@@ -205,7 +211,8 @@ there, so it must exist everywhere the other three do:
 2. Every `severity` and `confidence` value I return is one of its enum members — no free
    text in either.
 3. Every `major` and every `minor` I report carries a non-empty `scenario`.
-4. No `major` I report has a `scenario` whose consequence never leaves the file it names.
+4. No `major` I report has a `scenario` whose consequence never leaves the file it names, except a
+   duplicate this change introduces, which is major by the rule under my Subject.
 5. Every point I deduct has a matching entry in `findings`; if my `score` is below 10,
    `findings` is not empty.
 6. My `score` equals 10 minus 20 times a blocker minus 3 times each major minus 1 times each
