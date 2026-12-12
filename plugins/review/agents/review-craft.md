@@ -211,7 +211,8 @@ there, so it must exist everywhere the other three do:
 2. Every `severity` and `confidence` value I return is one of its enum members — no free
    text in either.
 3. Every `major` and every `minor` I report carries a non-empty `scenario`.
-4. No `major` I report has a `scenario` whose consequence never leaves the file it names.
+4. No `major` I report has a `scenario` whose consequence never leaves the file it names, except a
+   duplicate this change introduces, which is major by the rule under my Subject.
 5. Every point I deduct has a matching entry in `findings`; if my `score` is below 10,
    `findings` is not empty.
 6. My `score` equals 10 minus 20 times a blocker minus 3 times each major minus 1 times each
