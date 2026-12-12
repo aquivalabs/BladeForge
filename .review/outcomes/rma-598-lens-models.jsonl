@@ -1,1 +1,2 @@
 {"key":"docs:docs/mechanisms/review-background.md","lens":"docs","severity":"minor","blocking":false,"where":"docs/mechanisms/review-background.md:10","outcome":"raised","run":1,"at":"2026-12-12T14:02:29.521Z"}
+{"key":"correctness:plugins/review-workflow/workflow.js","lens":"correctness","severity":"minor","blocking":false,"where":"plugins/review-workflow/workflow.js:333","outcome":"raised","run":1,"at":"2026-12-12T14:04:32.423Z"}
