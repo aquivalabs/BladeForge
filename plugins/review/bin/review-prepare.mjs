@@ -65,6 +65,21 @@ export function renamePaths(path) {
   return plain.length === 2 ? plain : [path, path];
 }
 
+/** A path as git prints it in --numstat, unquoted: git C-quotes a name with special or non-ASCII bytes
+ * ("d\303\251cor.js"); a plain name comes back as it is. */
+export function unquoteGitPath(path) {
+  if (!/^".*"$/.test(path)) return path;
+  const bytes = [];
+  const body = path.slice(1, -1);
+  const ESC = { n: 10, t: 9, r: 13, '"': 34, '\\': 92, a: 7, b: 8, f: 12, v: 11 };
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') { bytes.push(...Buffer.from(body[i])); continue; }
+    const octal = body.slice(i + 1, i + 4);
+    if (/^[0-7]{3}$/.test(octal)) { bytes.push(parseInt(octal, 8)); i += 3; } else { bytes.push(ESC[body[i + 1]] ?? body.charCodeAt(i + 1)); i += 1; }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 // RMA-590: no review pass reads a large diff whole — it samples it (RMA-584: above 5 000 lines 1 of 4
 // planted defects caught, above 20 000 none; 1 000–5 000 lines 4 of 5). A change over the threshold is
 // reviewed in parts of at most this many changed lines, one directory kept together where it fits.
@@ -257,7 +272,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   // RMA-590: one diff per part of a large change; a rename passes both its paths so the part's diff keeps it.
   const parts = splitIntoParts(changedFiles).map((files, index) => {
     const partPath = join(tmp, `diff-part-${index + 1}.txt`);
-    writeFileSync(partPath, git('diff', `${info.base}..HEAD`, '--', ...files.flatMap((path) => [...new Set(renamePaths(path))])));
+    // Literal pathspecs and unquoted names: a quoted (non-ASCII) or glob-like path would otherwise match
+    // nothing, and the file would drop out of its part unreviewed.
+    writeFileSync(partPath, git('--literal-pathspecs', 'diff', `${info.base}..HEAD`, '--', ...files.flatMap((path) => [...new Set(renamePaths(path).map(unquoteGitPath))])));
     return { index, files, diffPath: partPath };
   });
   const args = {
