@@ -835,6 +835,33 @@ console.log("\nsamples");
   checkEqual("samples: and reports one sample", single.result?.perAgent?.[0]?.samples, 1);
 }
 
+// ── Group: parts ───────────────────────────────────────────────────────
+// RMA-590: a large change is reviewed in parts; each lens runs once per part, on that part's diff and
+// files, and fails when it fails in any part.
+
+console.log("\nparts");
+{
+  const parts = [
+    { index: 0, files: ["src/a.ts"], diffPath: "/tmp/diff-part-1.txt" },
+    { index: 1, files: ["src/b.ts"], diffPath: "/tmp/diff-part-2.txt" }
+  ];
+  const changedFiles = [{ path: "src/a.ts", added: 1500, removed: 0 }, { path: "src/b.ts", added: 1500, removed: 0 }];
+  const run = await runWorkflow({
+    args: baseArgs({ round: 1, changedFiles, parts, config: { agents: [lensEntry("solo")], evidenceCritic: false } }),
+    agents: {
+      lens: ({ label }) => lensResponse({
+        agentName: "solo",
+        findings: label.endsWith("@part2") ? [finding({ severity: "major", where: "src/b.ts:3", scenario: "breaks src/other.ts too" })] : []
+      })
+    }
+  });
+  const lensCalls = run.calls.filter((call) => call.label.startsWith("lens:"));
+  checkEqual("parts: one lens call per part", lensCalls.map((call) => call.label), ["lens:solo@part1", "lens:solo@part2"]);
+  checkEqual("parts: each call names its own diff", lensCalls.map((call) => call.prompt.includes(parts[lensCalls.indexOf(call)].diffPath)), [true, true]);
+  checkEqual("parts: a part lists only its own files", lensCalls[0].prompt.includes("src/b.ts"), false);
+  checkEqual("parts: failing in one part fails the lens", run.result?.perAgent?.[0]?.verdict, "FAIL");
+}
+
 // ── Group: lens model ──────────────────────────────────────────────────
 // RMA-511: a lens runs on the tier its config entry names (opus, sonnet,
 // haiku); with none, or with any other value, on sonnet. Every sample too.

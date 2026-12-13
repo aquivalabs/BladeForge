@@ -2,7 +2,7 @@
 // Unit tests for the background review's pure parts (RMA-16): the finding key, outcome judging, the
 // config merge, and the outcome report. Run: node plugins/review/bin/tests/review-bin.test.mjs
 import { findingKey, outcomesOf } from '../review-record.mjs';
-import { copyProjectLenses, findWorkflowDir, renamePaths, trustedCommands } from '../review-prepare.mjs';
+import { copyProjectLenses, findWorkflowDir, renamePaths, splitIntoParts, trustedCommands } from '../review-prepare.mjs';
 import { deriveOverall, hashDiff, loadConfig, resolveBase, scanForSecrets } from '../harness.mjs';
 import { finalOutcomes, tally } from '../../../../scripts/review-outcomes.mjs';
 import { execFileSync } from 'node:child_process';
@@ -229,6 +229,18 @@ check('renamePaths: a plain path is the same on both sides', renamePaths('src/a.
 check('renamePaths: old => new', renamePaths('a.js => b.js'), ['a.js', 'b.js']);
 check('renamePaths: dir/{old => new}/rest', renamePaths('src/{lib => core}/x.js'), ['src/lib/x.js', 'src/core/x.js']);
 check('renamePaths: a braced move out of a dir', renamePaths('src/{lib => }/x.js'), ['src/lib/x.js', 'src/x.js']);
+
+// RMA-590: a large change is reviewed in parts of at most 2 000 changed lines.
+{
+  const f = (path, added) => ({ path, added, removed: 0 });
+  check('splitIntoParts: a change that fits is one review', splitIntoParts([f('a.js', 1500), f('b.js', 400)]), []);
+  check('splitIntoParts: the attestation files do not count', splitIntoParts([f('a.js', 1900), f('.review/x.json', 900)]), []);
+  const parts = splitIntoParts([f('src/a/one.js', 1200), f('src/a/two.js', 700), f('src/b/three.js', 900), f('docs/x.md', 300)]);
+  check('splitIntoParts: no part over the size, every file once', [parts.every((p) => p.length), parts.flat().sort()], [true, ['docs/x.md', 'src/a/one.js', 'src/a/two.js', 'src/b/three.js']]);
+  check('splitIntoParts: one directory kept together when it fits', parts.some((p) => p.includes('src/a/one.js') && p.includes('src/a/two.js')), true);
+  check('splitIntoParts: an oversized file is a part of its own', splitIntoParts([f('big.js', 3000), f('small.js', 10)]).some((p) => p.length === 1 && p[0] === 'big.js'), true);
+  check('splitIntoParts: at most 12 parts', splitIntoParts(Array.from({ length: 40 }, (_, i) => f(`d${i}/x.js`, 1900))).length <= 12, true);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

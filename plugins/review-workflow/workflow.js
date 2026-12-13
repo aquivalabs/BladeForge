@@ -39,7 +39,7 @@ export const meta = {
 };
 
 const parsedArgs = typeof args === "string" ? JSON.parse(args) : args;
-const { base, hash, changedFiles, diffPath, baseDir, config, agentsDir, machineFacts, gateResults, skillTexts } =
+const { base, hash, changedFiles, diffPath, baseDir, parts, config, agentsDir, machineFacts, gateResults, skillTexts } =
   parsedArgs;
 
 // Deterministic gates — the external oracle layer. `machineFacts` are soft: a
@@ -54,6 +54,7 @@ const gateList = Array.isArray(gateResults) ? gateResults : [];
 const failedGates = gateList.filter((gate) => gate && gate.exitCode !== 0);
 
 const changedFileList = Array.isArray(changedFiles) ? changedFiles : [];
+const partList = Array.isArray(parts) ? parts : [];
 const configAgents = Array.isArray(config?.agents) ? config.agents : [];
 const persona = config?.persona || "";
 
@@ -273,9 +274,12 @@ to re-litigate, only to weigh.
 ${rendered}`;
 }
 
-function lensPrompt(entry) {
+function lensPrompt(entry, part = null) {
+  // RMA-590: a large change is reviewed in parts; a part names its own diff and files.
+  const partFiles = part ? new Set(part.files) : null;
   const changedList =
     changedFileList
+      .filter((file) => !partFiles || partFiles.has(file.path))
       .map((file) => `- ${file.path} (+${file.added || 0}/-${file.removed || 0})`)
       .join("\n") || "(none reported)";
   return `You are the ${entry.name} review lens.
@@ -289,7 +293,7 @@ Read your full instructions from \`${lensAgentFilePath(entry)}\` first — its S
 **If you cannot read that file, stop and return a FAIL.** Put one blocker in \`findings\` whose \`problem\` is that your contract was unreadable, with the path you tried as \`evidence\`, and set \`summary.verdict\` to "FAIL". Do NOT go looking for it elsewhere, and do NOT judge the diff without it: a copy you find by searching may be a different edition of the rules, and a verdict reached with no contract at all is indistinguishable from a real pass. Both have happened — three lenses in one round hunted for their own contract and landed in three different places, one of which did not exist. This call is what forces your response onto the schema; follow the file's Subject and Duty exactly, and claim or decline every changed file you looked at. A file you say nothing about is read as pass.
 
 ## Diff
-The full diff is at: \`${diffPath}\`
+${part ? `This change is large, so it is reviewed in ${partList.length} parts; this is part ${part.index + 1}. Judge the files of this part; read another file only for context.\n` : ""}The full diff is at: \`${part ? part.diffPath : diffPath}\`
 Base: \`${base}\`
 ${baseDir ? `Each changed file as it was on the base is under \`${baseDir}\`, at the same relative path; a file with no copy there is either new in this change or could not be read from the base — the diff's \`new file mode\` line tells which. Read it to tell what this change introduced from what was already there.\n` : ""}
 ## Changed files
@@ -333,10 +337,10 @@ const DEFAULT_LENS_MODEL = { correctness: "opus", tests: "opus", docs: "opus", l
 const lensModelOf = (entry) =>
   LENS_MODELS.includes(entry?.model) ? entry.model : Object.hasOwn(DEFAULT_LENS_MODEL, entry?.name) ? DEFAULT_LENS_MODEL[entry.name] : "sonnet";
 
-function dispatchSample(entry, index) {
-  const label = index === 0 ? `lens:${entry.name}` : `lens:${entry.name}#${index + 1}`;
+function dispatchSample(entry, index, part = null) {
+  const label = (index === 0 ? `lens:${entry.name}` : `lens:${entry.name}#${index + 1}`) + (part ? `@part${part.index + 1}` : "");
   return withRetry(label, () =>
-    agent(lensPrompt(entry), {
+    agent(lensPrompt(entry, part), {
       label,
       phase: "Dispatch",
       schema: LENS_RESPONSE_SCHEMA,
@@ -373,14 +377,17 @@ function mergeSamples(responses) {
 
 async function dispatchLens(entry) {
   const samples = samplesOf(entry);
-  const draws = await parallel(Array.from({ length: samples }, (_, index) => () => dispatchSample(entry, index)));
+  // RMA-590: each part of a large change is one more draw, merged like samples: findings unioned, the
+  // higher severity kept, so a lens fails when it fails in any part.
+  const units = partList.length ? partList : [null];
+  const draws = await parallel(units.flatMap((part) => Array.from({ length: samples }, (_, index) => () => dispatchSample(entry, index, part))));
   const responses = draws.map((draw) => draw.result);
   const complete = responses.every((response) => response !== null);
   return {
     name: entry.name,
     entry,
     samples,
-    response: complete ? (samples === 1 ? responses[0] : mergeSamples(responses)) : null,
+    response: complete ? (responses.length === 1 ? responses[0] : mergeSamples(responses)) : null,
     dispatched: complete,
     retried: draws.some((draw) => draw.retried)
   };
