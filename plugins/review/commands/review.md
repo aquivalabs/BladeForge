@@ -25,7 +25,7 @@ exists for its `hash` with `overall: "PASS"`, this exact diff is already reviewe
 ## Step 1 — the inputs
 
 `node ${CLAUDE_PLUGIN_ROOT}/bin/review-prepare.mjs` writes everything under `.review/tmp/` and prints
-`{"wf", "hash", "base"}`:
+`{"wf", "hash", "base", "reviewer", "parts"}`:
 
 - the diff and the changed files against the base `review-info` resolves;
 - the secret scan — exit 3 means a secret was found: report it and stop, nothing else runs;
@@ -57,6 +57,9 @@ and prints `pass`, `fail` or `broken`.
   `blocking: false` makes a lens advisory.
 - A lens with `samples: n` is run n times independently and judged on the union of what the runs
   found: one LLM run is one draw, and a defect one draw misses another may see.
+- A change over 2 000 changed lines is reviewed in parts of at most 2 000 (`parts`, one
+  `diff-part-N.txt` each): every lens runs on every part, and its parts are judged together like
+  samples, so a lens fails when it fails in any part.
 - Every finding is checked by the evidence critic before it counts; a refuted one does not.
 - The deterministic gates and the secret scan refuse the attestation whatever the lenses say.
 

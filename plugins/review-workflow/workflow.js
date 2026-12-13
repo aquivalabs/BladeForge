@@ -372,7 +372,10 @@ function mergeSamples(responses) {
       }
     }
   }
-  return { ...responses[0], findings: [...byWhere.values()], claims: [...claimsByPath.values()] };
+  // The one-line summary speaks for every draw and part, not the first one only.
+  const oneLines = [...new Set(responses.map((response) => response.summary?.one_line).filter(Boolean))];
+  const summary = responses[0].summary ? { ...responses[0].summary, one_line: oneLines.join(" / ") } : responses[0].summary;
+  return { ...responses[0], summary, findings: [...byWhere.values()], claims: [...claimsByPath.values()] };
 }
 
 async function dispatchLens(entry) {
