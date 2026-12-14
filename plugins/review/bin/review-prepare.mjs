@@ -65,6 +65,65 @@ export function renamePaths(path) {
   return plain.length === 2 ? plain : [path, path];
 }
 
+/** A path as git prints it in --numstat, unquoted: git C-quotes a name with special or non-ASCII bytes
+ * ("d\303\251cor.js"); a plain name comes back as it is. */
+export function unquoteGitPath(path) {
+  if (!/^".*"$/.test(path)) return path;
+  const bytes = [];
+  const body = path.slice(1, -1);
+  const ESC = { n: 10, t: 9, r: 13, '"': 34, '\\': 92, a: 7, b: 8, f: 12, v: 11 };
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') { bytes.push(...Buffer.from(body[i])); continue; }
+    const octal = body.slice(i + 1, i + 4);
+    if (/^[0-7]{3}$/.test(octal)) { bytes.push(parseInt(octal, 8)); i += 3; } else { bytes.push(ESC[body[i + 1]] ?? body.charCodeAt(i + 1)); i += 1; }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+// RMA-590: no review pass reads a large diff whole — it samples it (RMA-584: above 5 000 lines 1 of 4
+// planted defects caught, above 20 000 none; 1 000–5 000 lines 4 of 5). A change over the threshold is
+// reviewed in parts of at most this many changed lines, one directory kept together where it fits.
+export const PART_MAX_LINES = 2000;
+const PARTS_MAX = 12;
+
+/** The parts a change is reviewed in: [] when it fits in one, else lists of file paths of at most `max`
+ * changed lines each, grouped by directory; a single file over `max` is a part of its own. Over PARTS_MAX
+ * parts, the size grows so the count stays at PARTS_MAX. */
+export function splitIntoParts(changedFiles, max = PART_MAX_LINES) {
+  const files = changedFiles.filter((file) => !file.path.startsWith('.review/'));
+  const total = files.reduce((sum, file) => sum + file.added + file.removed, 0);
+  if (total <= max) return [];
+  const dirOf = (path) => renamePaths(path)[1].split('/').slice(0, -1).join('/');
+  const groups = new Map();
+  for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    const dir = dirOf(file.path);
+    groups.set(dir, [...(groups.get(dir) || []), file]);
+  }
+  const lines = (list) => list.reduce((sum, file) => sum + file.added + file.removed, 0);
+  // A directory goes into a part whole when it fits; a directory over the size is cut file by file.
+  const pack = (size) => {
+    const parts = [];
+    let current = [];
+    const close = () => { if (current.length) parts.push(current); current = []; };
+    for (const group of [...groups.keys()].sort().map((dir) => groups.get(dir))) {
+      if (lines(group) > size) {
+        close();
+        for (const file of group) { if (current.length && lines(current) + file.added + file.removed > size) close(); current.push(file); }
+        close();
+      } else {
+        if (lines(current) + lines(group) > size) close();
+        current.push(...group);
+      }
+    }
+    close();
+    return parts.map((part) => part.map((file) => file.path));
+  };
+  let size = max;
+  let parts = pack(size);
+  while (parts.length > PARTS_MAX) parts = pack((size = Math.ceil(size * 1.1)));
+  return parts;
+}
+
 /** RMA-520: a project's own lens contracts (`lensDirs` in its config, relative to the main checkout) go
  * into the run's agents dir after the plugin's — the same name replaces a built-in for this project, a
  * new name adds a lens the config lists. A missing dir is skipped with a warning. Returns the names. */
@@ -210,12 +269,21 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   cpSync(agentsSource, agentsDir, { recursive: true });
   const mainRoot = dirname(resolve(git('rev-parse', '--git-common-dir').trim()));
   for (const name of copyProjectLenses(commands.lensDirs, mainRoot, agentsDir, info.base)) console.error(`review-prepare: project lens ${name}`);
+  // RMA-590: one diff per part of a large change; a rename passes both its paths so the part's diff keeps it.
+  const parts = splitIntoParts(changedFiles).map((files, index) => {
+    const partPath = join(tmp, `diff-part-${index + 1}.txt`);
+    // Literal pathspecs and unquoted names: a quoted (non-ASCII) or glob-like path would otherwise match
+    // nothing, and the file would drop out of its part unreviewed.
+    writeFileSync(partPath, git('--literal-pathspecs', 'diff', `${info.base}..HEAD`, '--', ...files.flatMap((path) => [...new Set(renamePaths(path).map(unquoteGitPath))])));
+    return { index, files, diffPath: partPath };
+  });
   const args = {
     base: info.base,
     hash: info.hash,
     changedFiles,
     diffPath,
     baseDir,
+    parts,
     config,
     agentsDir,
     machineFacts: Object.keys(machineFacts).length ? machineFacts : null,
@@ -232,5 +300,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.error(`review-prepare: run-copy.mjs wrote no ${wf}`);
     process.exit(2);
   }
-  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer }));
+  process.stdout.write(JSON.stringify({ wf, hash: info.hash, base: info.base, reviewer, parts: parts.length }));
 }

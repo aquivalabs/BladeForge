@@ -50,7 +50,7 @@ ran from a session with no skills, scored without them and attested anyway. RMA-
 ## Contract
 
 The script performs no I/O. Everything it needs arrives in `args` — `base`, `hash`,
-`changedFiles`, `diffPath`, `config`, `agentsDir`, `machineFacts`, `gateResults`,
+`changedFiles`, `diffPath`, `baseDir`, `parts`, `config`, `agentsDir`, `machineFacts`, `gateResults`,
 `skillTexts` — and everything it produces leaves through its return value:
 
 ```
